@@ -258,9 +258,23 @@ hf_render_server() { # source, backend, app
   printf '%s\n' "$server"
 }
 
+# D3DMetal's own settings for the render server (D3DM_ENABLE_METALFX, D3DM_VENDOR_ID ...), one NAME=value a line in
+# ~/Library/Application Support/HellForge/graphics.env. That folder is outside the prefix, so the game cannot change
+# them; only D3DM_* names with plain values are taken, and the file is never run.
+hf_d3dm_settings() {
+  local file="$HOME/Library/Application Support/HellForge/graphics.env" line
+  HF_D3DM_SETTINGS=()
+  [ -f "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ $line =~ ^D3DM_[A-Z0-9_]+=[A-Za-z0-9_.:/\ -]*$ ]] && HF_D3DM_SETTINGS+=("$line")
+  done < "$file"
+  [ ${#HF_D3DM_SETTINGS[@]} -eq 0 ] || echo "hellforge-macos: D3DMetal settings: ${HF_D3DM_SETTINGS[*]}" >&2
+}
+
 hf_helpers_start() {
   local voile=$1 graphics=$2 render_percent=$3 game_mode=$4 app render server library n key=
   local linux=$voile/linux
+  hf_d3dm_settings
   HF_SOCKETS_ROOT=${TMPDIR:-/tmp}
   HF_SOCKETS=hellforge-engine-$$
   HF_SOCKETS_ROOT=${HF_SOCKETS_ROOT%/}
@@ -291,7 +305,8 @@ hf_helpers_start() {
     (cd "$HF_SOCKETS_ROOT" && RENDER_SERVER_EXEC_PATH="$render" NPT_BACKEND=d3dmetal DMN_RESIDENCY_SET=0 \
       NPT_D3D11_LIBRARY_PATH="$library" NPT_DXGI_LIBRARY_PATH="$library" NPT_D3D12_LIBRARY_PATH="$library" \
       D3DMETAL_FRAMEWORK_PATH="$linux/../lib/external/D3DMetal.framework" \
-      exec "$server/bin/virgl_test_server" --no-virgl --no-fork --socket-path "$HF_SOCKETS/vtest.sock") &
+      exec env ${HF_D3DM_SETTINGS[@]+"${HF_D3DM_SETTINGS[@]}"} \
+      "$server/bin/virgl_test_server" --no-virgl --no-fork --socket-path "$HF_SOCKETS/vtest.sock") &
   else
     library=$linux/graphics/dxmt-native.framework/Versions/A/dxmt-native
     (cd "$HF_SOCKETS_ROOT" && RENDER_SERVER_EXEC_PATH="$render" NPT_BACKEND=dxmt \
