@@ -170,6 +170,26 @@ The helpers start only for the session runner, the launcher and the game, so a p
 Dock icon. `HELLFORGE_MAC_HELPERS=1` or `0` overrides it. `macos/hf-voile-selftest.sh` checks `wine cmd.exe /c ver` and the
 guest's network in a scratch prefix.
 
+## Account sync
+
+Sync Inventory runs the same unprivileged proxy as on [Linux](linux-account-sync.md), built as `app/capture-macos`. The
+live game runs in Obelisk, so the two system changes go into Obelisk's files (`MacCapture`):
+
+| Change | Where | Why there |
+|---|---|---|
+| The two marked hosts lines | `<voile>/linux/root/etc/hosts`, for the runtime `MacPlatform.VoileRoot()` names | The guest's resolver reads the engine's Debian root, not macOS's `/etc/hosts`. |
+| The proxy's one-day CA | `system.reg` of `Prefixes/steam-553850-windows-linux/prefix` in Obelisk's data folder | Wine loads the Root store from it. |
+
+- Both files belong to the player, so no helper or password is needed. Each write goes to a temporary file in the same
+  folder and is renamed over the original, with its mode kept.
+- Wine reads `system.reg` when its wineserver starts and rewrites it when that exits. HellForge changes it only when no
+  `fexdarwin-run` or Wine process names the prefix, and backs it up first.
+- A normal user cannot bind `127.0.0.1:443` on macOS but can bind `0.0.0.0:443`. The proxy listens there with no relay,
+  and closes before any TLS every connection that is not from `127.0.0.0/8` or `::1`.
+- The snapshot seal uses the Linux scheme with the Mac's hardware UUID as machine id. The launcher passes it to the
+  guest in `HELLFORGE_MACHINE_ID`, because the Voile root has no `/etc/machine-id`.
+- HellForge does not start Obelisk's game. It brings Obelisk forward with `open -b com.zagrios.obelisk`.
+
 ## What is known to work, and what is not
 
 Checked on `v26.3.0-26` with an engine built from voile-lkd's current source:

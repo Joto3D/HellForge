@@ -43,6 +43,38 @@ static class CapturePlatform
         }
     }
 
+    // macOS only: the proxy listens on every interface's port 443 and refuses a peer that is not this Mac.
+    public static bool ListensOnAllInterfaces => OperatingSystem.IsMacOS();
+    public static System.Net.IPAddress ListenAddress => ListensOnAllInterfaces ? System.Net.IPAddress.Any : System.Net.IPAddress.Loopback;
+
+    // The pid of the process that started this one, or -1 when it cannot be read (then it never changes, so the proxy stays).
+    public static int MacParentProcessId()
+    {
+        try { return getppid(); }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return -1; }
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    static extern int getppid();
+
+    // The game there is a host process of Obelisk's engine, so a process-name lookup never finds it: its arguments do.
+    public static bool MacGameRunning()
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("/bin/ps", ["-axww", "-o", "command="])
+                { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true });
+            if (process == null) return false;
+            var list = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(5000);
+            return MacCaptureGuard.ProcessListHasGame(list);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     // Wine reports the game with its Windows executable name, while Linux's /proc comm is limited to 15 bytes and may
     // expose it with or without ".exe". Ask for both forms.
     static readonly string[] WindowsProcessNames = ["helldivers2", "EasyAntiCheat_EOS", "EasyAntiCheat", "start_protected_game"];
@@ -83,7 +115,7 @@ static class CapturePlatform
     public static void FlushDns()
     {
         if (IsWindows) { Run("ipconfig", "/flushdns"); return; }
-        // The capture does not run on macOS in this version (InventorySync.UnsupportedReason); nothing to flush.
+        // Only the capture's own check reads DNS on macOS; the game's resolver is the engine's hosts file, read per lookup.
         if (OperatingSystem.IsMacOS()) return;
         // Wine's lookups end in the host resolver. systemd-resolved is the only common cache on the supported systems;
         // a missing or different resolver needs no action because /etc/hosts is read per lookup.

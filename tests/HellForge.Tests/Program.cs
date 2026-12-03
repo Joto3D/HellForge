@@ -794,6 +794,7 @@ NetworkBlockTests.Register(Test, Check, Reject, root);
 MacNetworkBlockTests.Register(Test, Check, root);
 MacSteamHostTests.Register(Test, Check, root);
 MacProcessTests.Register(Test, Check);
+MacCaptureTests.Register(Test, Check, root);
 LinuxInstallerTests.Register(Test, Check, Reject, root);
 LinuxUninstallTests.Register(Test, Check, Reject, root);
 LinuxPrefixBackupTests.Register(Test, Check, Reject, root);

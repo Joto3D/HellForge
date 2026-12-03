@@ -255,7 +255,31 @@ public static class SnapshotSeal
 
         static ReadOnlySpan<byte> Marker => "HFL1"u8;
         internal static readonly bool UnderWine = DetectWine();
-        internal static readonly bool LinuxHost = OperatingSystem.IsLinux() || UnderWine;
+        // macOS seals as Linux does: its id is the Mac's hardware UUID, and the engine's guest is handed the same one.
+        internal static readonly bool LinuxHost = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS() || UnderWine;
+        public const string MacMachineIdVariable = "HELLFORGE_MACHINE_ID";
+
+        // The Mac's IOPlatformUUID without its hyphens, the 32 hex digits a machine id has; null when ioreg gives none.
+        public static string? MacMachineId()
+        {
+            if (!OperatingSystem.IsMacOS()) return null;
+            try
+            {
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/sbin/ioreg",
+                    ["-rd1", "-c", "IOPlatformExpertDevice"]) { RedirectStandardOutput = true, UseShellExecute = false });
+                var output = process?.StandardOutput.ReadToEnd() ?? "";
+                process?.WaitForExit(5000);
+                return ParseMacMachineId(output);
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return null; }
+        }
+
+        internal static string? ParseMacMachineId(string ioreg)
+        {
+            var line = ioreg.Split('\n').FirstOrDefault(text => text.Contains("\"IOPlatformUUID\"", StringComparison.Ordinal));
+            var id = line?.Split('"') is { Length: >= 4 } parts ? parts[3].Replace("-", "", StringComparison.Ordinal) : null;
+            return id is { Length: 32 } && id.All(char.IsAsciiHexDigit) ? id.ToLowerInvariant() : null;
+        }
 
         // Tests point this at a synthetic machine id; production always uses the paths in MachineIdPaths.
         internal static string? MachineIdPathForTests { get; set; }
@@ -332,6 +356,10 @@ public static class SnapshotSeal
 
         static string MachineId()
         {
+            // The engine's guest has no machine-id file: the launcher passes the Mac's (MacSessionStart).
+            if (MachineIdPathForTests == null && (OperatingSystem.IsMacOS() ? MacMachineId() : UnderWine && Environment.GetEnvironmentVariable("HELLFORGE_MAC") == "1"
+                    ? Environment.GetEnvironmentVariable(MacMachineIdVariable)?.Trim().ToLowerInvariant() : null) is { Length: 32 } mac &&
+                mac.All(char.IsAsciiHexDigit)) return mac;
             foreach (var path in MachineIdPaths())
             {
                 try

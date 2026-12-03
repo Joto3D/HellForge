@@ -25,6 +25,9 @@ publish() { # <project> <folder> [extra dotnet arguments]
 }
 publish src/HellForge.Launcher/HellForge.Launcher.csproj launcher-macos
 publish src/HellForge.Cli/HellForge.Cli.csproj cli-macos
+# The local backend's profile commands (account import preview, import, restore) for the native launcher, as Linux's
+# backend-linux: sessions use the Windows backend under the engine.
+publish src/HellForge.LocalBackend/HellForge.LocalBackend.csproj backend-macos -p:PublishAot=false
 # The capture proxy is optional: Sync Inventory is not supported on macOS yet.
 publish src/HellForge.CaptureProxy/HellForge.CaptureProxy.csproj capture-macos -f net10.0 ||
   { echo "capture-macos did not build; continuing without it." >&2; rm -rf "$app/capture-macos"; }

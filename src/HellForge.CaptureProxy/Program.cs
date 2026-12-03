@@ -183,8 +183,10 @@ if (upstreamIps.Count == 0) { Log("no IPv4 address for " + host); return Fail(Ca
 Log("upstream " + string.Join(", ", upstreamIps) + ":443");
 
 // Loopback only: the hosts line points the API host at 127.0.0.1, and nothing else on the network may log in through us.
+// macOS cannot bind 127.0.0.1:443 as a normal user but can bind every interface, so there each connection is checked.
 // Bound before the certificate and the hosts line: when another program holds the port, neither is touched.
-var listener = new TcpListener(IPAddress.Loopback, listenPort);
+var listener = new TcpListener(CapturePlatform.ListenAddress, listenPort);
+var refusedPeers = 0;
 if (StartListener() is { } portFailure) return Fail(portFailure.Problem, portFailure.Detail);
 
 string? caThumbprint = null;
@@ -340,6 +342,13 @@ try
         TcpClient client;
         try { client = await listener.AcceptTcpClientAsync(stop.Token); }
         catch (OperationCanceledException) { break; }
+        if (CapturePlatform.ListensOnAllInterfaces && !MacCaptureGuard.IsLocalPeer((client.Client.RemoteEndPoint as IPEndPoint)?.Address))
+        {
+            // Before any TLS: a peer on the network learns nothing but that the connection closed.
+            if (Interlocked.Increment(ref refusedPeers) <= 5) Log($"refused a connection from {client.Client.RemoteEndPoint} (not this Mac)");
+            client.Dispose();
+            continue;
+        }
         lastRequest.Restart();
         _ = Task.Run(() => Handle(client));
     }
@@ -461,7 +470,8 @@ void LogHostsShape()
 
 void LogSummary()
 {
-    Log($"summary: {connections} connections, {tally.Total} requests answered by the API");
+    Log($"summary: {connections} connections, {tally.Total} requests answered by the API" +
+        (CapturePlatform.ListensOnAllInterfaces ? $", {Volatile.Read(ref refusedPeers)} refused from other hosts" : ""));
     foreach (var line in tally.Lines()) Log("  " + line);
 }
 
@@ -470,8 +480,16 @@ async Task WatchProcesses()
 {
     var seen = new Dictionary<int, string>();
     var beat = Stopwatch.StartNew();
+    var parentAtStart = OperatingSystem.IsMacOS() ? CapturePlatform.MacParentProcessId() : 0;
     while (!stop.IsCancellationRequested)
     {
+        // Its own hosts lines and CA belong to the launcher (--no-hosts), so ending here leaves nothing of the sync's to undo.
+        if (OperatingSystem.IsMacOS() && MacCaptureGuard.ParentGone(parentAtStart, CapturePlatform.MacParentProcessId()))
+        {
+            Log("the launcher that started this capture is gone: stopping");
+            stop.Cancel();
+            return;
+        }
         LogProcessChanges(seen);
         if (beat.Elapsed >= TimeSpan.FromSeconds(30))
         {
@@ -560,6 +578,7 @@ async Task ForwardUntilGameExits()
 
 static bool IsGameRunning()
 {
+    if (OperatingSystem.IsMacOS()) return CapturePlatform.MacGameRunning();
     var running = CapturePlatform.FindProcesses(CapturePlatform.ProcessNames.Where(IsGameName));
     foreach (var process in running) process.Dispose();
     return running.Count > 0;

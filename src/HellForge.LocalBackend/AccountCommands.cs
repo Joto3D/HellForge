@@ -10,10 +10,11 @@ public static class AccountCommands
 {
     // The Steam account the snapshot must belong to. Windows reads Steam's registry and a Windows backend under Wine takes
     // the launcher's HELLFORGE_STEAM_ACCOUNT (SteamAccount.Current). The native Linux backend trusts only a probe it runs
-    // itself, through this installation's wrapper (profiles/<name> is two folders below the installation root).
+    // itself, through this installation's wrapper (profiles/<name> is two folders below the installation root); so does the
+    // native macOS one, whose launcher hands it the running Steam host's ports.
     public static ulong? SignedInAccount(string profileDir)
     {
-        if (!OperatingSystem.IsLinux() || LinuxNetworkBlock.UnderWine) return SteamAccount.Current();
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) || LinuxNetworkBlock.UnderWine) return SteamAccount.Current();
         var profile = Path.GetFullPath(profileDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         var root = Path.GetDirectoryName(Path.GetDirectoryName(profile)) ??
             throw new InvalidOperationException("The profile folder is not inside a HellForge installation.");

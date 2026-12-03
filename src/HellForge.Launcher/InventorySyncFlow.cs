@@ -30,6 +30,9 @@ public partial class MainWindow
     static readonly TimeSpan SyncStallReadEvery = TimeSpan.FromSeconds(5);
 
     static bool NativeLinux => OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine;
+    static bool NativeMac => OperatingSystem.IsMacOS();
+    // The proxies that run as the player and say why they did not start by throwing.
+    static bool NativeCapture => NativeLinux || NativeMac;
 
     // Busy until the capture is taken; after that the proxy only keeps the game connected, and imports may run.
     bool SyncBusy => syncProxy != null && !syncTaken || syncStarting;
@@ -49,34 +52,40 @@ public partial class MainWindow
         SyncCard.IsVisible = InventorySync.FindCaptureProxy(paths.InstallRoot) != null;
         if (NativeLinux)
             SyncDescription.Text = "Brings your own HELLDIVERS 2 account into this profile. Warbonds, Superstore items and DLC gear you bought always follow your latest sync; everything else is imported only as you choose, and the profile is backed up first. Super Credits are never imported or usable. Sync opens the normal game through Steam; log in and pass the title screen. On Linux the first sync asks once to install a small root-owned helper, through the desktop's password dialog; until the normal game exits, two marked /etc/hosts lines point its server name at this PC and a one-day certificate is trusted only in HELLDIVERS 2's Proton prefix. Both are removed when it exits.";
+        if (NativeMac)
+            SyncDescription.Text = "Brings your own HELLDIVERS 2 account into this profile. Warbonds, Superstore items and DLC gear you bought always follow your latest sync; everything else is imported only as you choose, and the profile is backed up first. Super Credits are never imported or usable. Sync prepares Obelisk's HELLDIVERS 2, then asks you to start it there, log in and pass the title screen. Until the game exits, two marked lines in Obelisk's Voile hosts file point its server name at this Mac and a one-day certificate is trusted only in Obelisk's HELLDIVERS 2 prefix. Both are removed when it exits.";
         SyncButton.Click += async (_, _) => await StartSync();
         PlaySyncButton.Click += async (_, _) => await StartSync();
+        SyncCancelButton.Click += async (_, _) => await CancelMacSync();
+        PlaySyncCancelButton.Click += async (_, _) => await CancelMacSync();
         PlayReviewButton.Click += (_, _) => Nav.SelectedIndex = 1;
         InitializeAccountImport();
         UpdateSyncStatus();
         var root = paths.InstallRoot;
         if (NativeLinux && root != null && !InventorySync.IsGameRunning() && InventorySync.HasPendingLinuxCleanup(root))
-            _ = CleanupLinuxLeftoversAsync(root);
+            _ = CleanupLeftoversAsync(root);
+        else if (NativeMac && root != null && !InventorySync.IsGameRunning() && InventorySync.HasPendingMacCleanup(root))
+            _ = CleanupLeftoversAsync(root);
     }
 
     // A killed sync leaves the helper's hosts lines and its recorded prefix certificate. The next launcher start removes
     // them without a prompt; the sync card is still available if this fails.
     // The startup cleanup holds the same busy flag as a sync, so a Sync pressed while it runs waits instead of having its
     // helper or hosts lines removed by the cleanup.
-    async Task CleanupLinuxLeftoversAsync(string installRoot)
+    async Task CleanupLeftoversAsync(string installRoot)
     {
         syncStarting = true;
         SyncButton.IsEnabled = false;
         try
         {
             string? problem;
-            try { problem = await Task.Run(() => InventorySync.CleanupLinux(installRoot)); }
+            try { problem = await Task.Run(() => NativeMac ? InventorySync.CleanupMac(installRoot) : InventorySync.CleanupLinux(installRoot)); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
                 or System.ComponentModel.Win32Exception)
             {
                 problem = error.Message;
             }
-            if (problem != null) Append("Inventory sync: leftover Linux cleanup failed: " + problem, Orange);
+            if (problem != null) Append("Inventory sync: leftover cleanup failed: " + problem, Orange);
         }
         finally
         {
@@ -117,9 +126,7 @@ public partial class MainWindow
         var when = (seal?.CapturedUtc ?? info?.CapturedUtc)?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
         var last = when != null ? "The last sync (" + when + ")" : "The last sync";
         var locked = !synced ? "Warbonds, Superstore items and DLC gear you own stay locked in the game until you sync this profile with " +
-                "your HELLDIVERS 2 account. Sync opens the normal game through Steam and " +
-                (NativeLinux ? "the first time asks for your password to install its helper" : "asks for administrator access") +
-                "; log in and pass the title screen."
+                "your HELLDIVERS 2 account. " + SyncOpensGameText()
             : seal == null ? (sealProblem ?? last + " cannot be checked on this PC: it changed since, or was made on another PC.") +
                 " Your premium content stays locked in the game until you sync again."
             : SteamAccount.Current() is { } account && account != seal.SteamAccount ? last + " is for another Steam account than the " +
@@ -138,6 +145,12 @@ public partial class MainWindow
         PlaySyncButton.Classes.Set("primary", locked != null);
         PlaySyncButton.Classes.Set("ghost", locked == null);
     }
+
+    static string SyncOpensGameText() => NativeMac
+        ? "Sync prepares Obelisk's HELLDIVERS 2 and asks you to start it there; log in and pass the title screen."
+        : "Sync opens the normal game through Steam and " +
+          (NativeLinux ? "the first time asks for your password to install its helper" : "asks for administrator access") +
+          "; log in and pass the title screen.";
 
     // playText: the Play page's wording, where the Profile page's points at something on that page.
     void SetSyncStatus(string text, IBrush brush, string? playText = null)
@@ -169,6 +182,7 @@ public partial class MainWindow
             SetSyncStatus("The last sync still keeps HELLDIVERS 2 connected: close the game first.", Orange);
             return;
         }
+        if (await MacSyncInTheWay(proxy)) return;
         if (InventorySync.HasLeftoverRedirect())
         {
             await CleanUpSync(proxy);
@@ -214,7 +228,19 @@ public partial class MainWindow
         syncStartedUtc = DateTime.UtcNow;
         InventorySync.Note(folder, $"sync started for profile {profile.Name}; capture pid {started.Id}; launcher {Environment.ProcessPath}");
         SetSyncStatus("Starting the capture...", Gold);
+        ApplyMacSyncControls();
         Append("Inventory sync: capture started for profile " + profile.Name + ". HELLDIVERS 2 opens through Steam; take it past the title screen.", LauncherLine);
+    }
+
+    // One sync at a time on macOS: a capture of an earlier launcher still runs (refused), or an earlier sync's lines and
+    // certificate wait for cleanup (done first; the player syncs again after it).
+    async Task<bool> MacSyncInTheWay(string proxy)
+    {
+        if (!NativeMac || paths.InstallRoot == null) return false;
+        if (MacCapture.RunningSyncRefusal() is { } running) RefuseSync(running);
+        else if (InventorySync.HasPendingMacCleanup(paths.InstallRoot)) await CleanUpSync(proxy);
+        else return false;
+        return true;
     }
 
     // The signed-in Steam account the sync is sealed for, read off the UI thread (native Linux may run its probe); null,
@@ -334,15 +360,15 @@ public partial class MainWindow
         return false;
     }
 
-    static string SyncStartingText() => NativeLinux
-        ? "Starting the native capture and the Linux helper..."
+    static string SyncStartingText() => NativeMac ? "Starting the capture and preparing Obelisk's HELLDIVERS 2..."
+        : NativeLinux ? "Starting the native capture and the Linux helper..."
         : "Waiting for the administrator prompt...";
 
     // A capture that did not start. Native Linux says why by throwing (failure); Windows names what refused the elevated
     // start (CaptureStart).
     async Task CaptureNotStarted(string folder, string? failure, CaptureFailure refused, string proxy)
     {
-        if (failure != null || NativeLinux)
+        if (failure != null || NativeCapture)
         {
             SyncNotStarted(folder, failure);
             return;
@@ -353,10 +379,10 @@ public partial class MainWindow
 
     void SyncNotStarted(string folder, string? failure)
     {
-        var declined = NativeLinux ? "the capture did not start" : "the administrator prompt was declined";
+        var declined = NativeCapture ? "the capture did not start" : "the administrator prompt was declined";
         InventorySync.Note(folder, "capture did not start: " + (failure ?? declined));
         SyncButton.IsEnabled = true;
-        SetSyncStatus(failure ?? (NativeLinux ? "Sync cancelled before the capture started." : "Sync cancelled: it needs the administrator prompt."),
+        SetSyncStatus(failure ?? (NativeCapture ? "Sync cancelled before the capture started." : "Sync cancelled: it needs the administrator prompt."),
             failure != null ? Red : Orange);
     }
 
@@ -381,6 +407,7 @@ public partial class MainWindow
 
     void RefreshSync()
     {
+        ApplyMacSyncControls();
         if (syncProxy == null || syncProfile == null || syncDir == null || syncSnapshotDir == null) return;
         if (!syncProxy.HasExited)
         {
@@ -404,8 +431,8 @@ public partial class MainWindow
         else if (syncGameOpened)
             SyncFailed(CaptureHosts.ReadFailure(folder) ?? StallMessage(folder, syncGameSeen) ??
                 InventorySync.NothingCaptured(InventorySync.GameState(true, syncGameSeen, InventorySync.IsGameRunning()),
-                InventorySync.TimeoutMinutes, Path.Combine(folder, "proxy.log")));
-        else if (NativeLinux) SyncFailed("The capture could not start: see " + Path.Combine(folder, "proxy.log") + ".");
+                InventorySync.TimeoutMinutes, Path.Combine(folder, "proxy.log"), NativeMac));
+        else if (NativeCapture) SyncFailed("The capture could not start: see " + Path.Combine(folder, "proxy.log") + ".");
         else if (paths.InstallRoot != null)
             _ = ReportStartFailure(folder, CaptureStart.FromExit(exitCode, CaptureStart.Read(folder), ReadProxyLog(folder), CaptureHosts.ReadFailure(folder)),
                 ExpectedProxy(paths.InstallRoot));
@@ -434,7 +461,7 @@ public partial class MainWindow
         }
         syncGameSeen |= running;
         var state = InventorySync.GameState(true, syncGameSeen, running);
-        var waiting = InventorySync.WaitingProblem(state, DateTime.UtcNow - syncAskedUtc);
+        var waiting = InventorySync.WaitingProblem(state, DateTime.UtcNow - syncAskedUtc, NativeMac);
         var problem = waiting ?? WaitingStall(folder);
         if (problem == syncProblem) return;
         syncProblem = problem;
@@ -454,13 +481,13 @@ public partial class MainWindow
         if (!syncGameSeen) return null;
         if (DateTime.UtcNow - syncStallReadUtc < SyncStallReadEvery) return syncStall;
         syncStallReadUtc = DateTime.UtcNow;
-        return syncStall = CaptureStall.Read(ReadProxyLog(folder), DateTime.UtcNow - syncGameSeenUtc >= CaptureStall.NoConnectionGrace, NativeLinux)?.Message;
+        return syncStall = CaptureStall.Read(ReadProxyLog(folder), DateTime.UtcNow - syncGameSeenUtc >= CaptureStall.NoConnectionGrace, NativeCapture)?.Message;
     }
 
     // A capture that ended with nothing: what its log shows stopped the game's login, with where the log is; null when it
     // shows nothing of the kind. Without a game connection only when the game ran at all.
     string? StallMessage(string folder, bool gameRan) =>
-        CaptureStall.Read(ReadProxyLog(folder), gameRan, NativeLinux) is { } stall
+        CaptureStall.Read(ReadProxyLog(folder), gameRan, NativeCapture) is { } stall
             ? stall.Message + " Details: " + Path.Combine(folder, "proxy.log") + "."
             : null;
 
@@ -486,7 +513,7 @@ public partial class MainWindow
     // The Linux capture keeps the game connected on purpose: nothing to warn about there.
     void WarnIfGameStillOpen(string folder)
     {
-        if (NativeLinux || syncGameWarned || InventorySync.GameAfterCapture(syncTakenUtc, DateTime.UtcNow, InventorySync.IsGameRunning()) is not { } warning) return;
+        if (NativeCapture || syncGameWarned || InventorySync.GameAfterCapture(syncTakenUtc, DateTime.UtcNow, InventorySync.IsGameRunning()) is not { } warning) return;
         syncGameWarned = true;
         InventorySync.Note(folder, "the game is still running " + InventorySync.CloseGameWait.TotalSeconds + " s after the capture was taken");
         Append("Inventory sync: " + warning, Orange);
@@ -523,7 +550,9 @@ public partial class MainWindow
         _ = AfterCaptureAsync(profile);
     }
 
-    static string ExpectedProxy(string installRoot) => Path.Combine(new InstallLayout(installRoot).App, "capture", InventorySync.ProxyExe);
+    static string ExpectedProxy(string installRoot) => NativeMac
+        ? Path.Combine(new InstallLayout(installRoot).App, InventorySync.MacProxyFolder, InventorySync.LinuxProxyExe)
+        : Path.Combine(new InstallLayout(installRoot).App, "capture", InventorySync.ProxyExe);
 
     static string? ReadProxyLog(string folder)
     {
@@ -537,7 +566,7 @@ public partial class MainWindow
     {
         IReadOnlyList<string> antivirus = CaptureStart.SecurityProgramLikely(failure.Problem) ? await Task.Run(SecurityProducts.ThirdPartyAntivirus) : [];
         // Windows' security advice (Windows Security, a quarantine) does not apply to the native Linux capture.
-        var message = CaptureStart.Message(failure, antivirus, proxy, folder != null ? Path.Combine(folder, "proxy.log") : null, securityAdvice: !NativeLinux);
+        var message = CaptureStart.Message(failure, antivirus, proxy, folder != null ? Path.Combine(folder, "proxy.log") : null, securityAdvice: !NativeCapture);
         if (folder != null)
             InventorySync.Note(folder, $"capture did not start: {failure.Problem}" + (failure.Detail != null ? " (" + failure.Detail + ")" : "") +
                 "; security programs: " + (antivirus.Count == 0 ? "none besides Microsoft Defender, or not asked" : string.Join(", ", antivirus)));
@@ -562,7 +591,7 @@ public partial class MainWindow
     void AppendGameClosing()
     {
         if (syncProxy is not { HasExited: false }) return;
-        Append(NativeLinux
+        Append(NativeCapture
             ? "Inventory sync: the game stays connected through the capture until you close it; then the hosts line and certificate are removed."
             : "Inventory sync: HellForge is closing the normal game it opened for the sync; start it from Steam again to play normally.", LauncherLine);
     }
@@ -579,6 +608,13 @@ public partial class MainWindow
         syncAskedUtc = DateTime.UtcNow;
         try
         {
+            if (NativeMac)
+            {
+                InventorySync.OpenObelisk();
+                if (syncDir != null) InventorySync.Note(syncDir, "capture listening; asked macOS to bring Obelisk forward (open -b " + InventorySync.ObeliskBundleId + ")");
+                SetSyncStatus(InventorySync.ObeliskStartText, Gold);
+                return;
+            }
             InventorySync.OpenVanillaGame();
             if (syncDir != null) InventorySync.Note(syncDir, "capture listening; asked Steam to open the game (steam://rungameid/553850)");
             SetSyncStatus(WaitingForLogin, Gold);
@@ -602,7 +638,7 @@ public partial class MainWindow
         var folder = syncDir ?? syncWorkingFolder;
         var run = syncProxy;
         syncProxy = null;
-        SetSyncStatus("Stopping the Linux capture...", Gold);
+        SetSyncStatus(NativeMac ? "Stopping the capture..." : "Stopping the Linux capture...", Gold);
         if (folder != null)
         {
             var syncFolder = folder;
@@ -610,7 +646,9 @@ public partial class MainWindow
             {
                 var stop = Task.Run(() =>
                 {
-                    var problem = LinuxCapture.Finish(syncFolder);
+                    // The proxy first: a capture nobody watches would keep port 443 and its lines' sync alive.
+                    if (NativeMac) run?.Stop();
+                    var problem = NativeMac ? MacCapture.Finish(syncFolder) : LinuxCapture.Finish(syncFolder);
                     if (problem != null) InventorySync.Note(syncFolder, "cleanup before closing: " + problem);
                     run?.Dispose();
                 });
@@ -628,18 +666,48 @@ public partial class MainWindow
         Close();
     }
 
+    // macOS runs one sync at a time: while this launcher's sync runs, the sync buttons are off and say why, and Cancel sync
+    // shows until the capture is taken.
+    void ApplyMacSyncControls()
+    {
+        if (!NativeMac) return;
+        var running = syncProxy != null || syncClosing;
+        string? reason = !running ? null : syncTaken ? "The last sync still keeps HELLDIVERS 2 connected: close the game first."
+            : "A sync is running: cancel it or wait until it ends.";
+        ToolTip.SetTip(SyncButton, reason);
+        ToolTip.SetTip(PlaySyncButton, reason);
+        if (running) SyncButton.IsEnabled = false;
+        SyncCancelButton.IsVisible = running && !syncTaken && !syncClosing;
+    }
+
+    // Stops this sync's capture and removes its hosts lines now; its certificate leaves Obelisk's prefix once nothing runs
+    // there (CaptureRun.Dispose). PLAY is free again straight away.
+    async Task CancelMacSync()
+    {
+        if (!NativeMac || syncProxy == null || syncTaken || syncClosing || syncStarting) return;
+        var run = syncProxy;
+        var folder = syncDir;
+        (syncProxy, syncProfile, syncDir, syncSnapshotDir) = (null, null, null, null);
+        (syncGameOpened, syncGameWarned) = (false, false);
+        syncStarting = true;
+        SyncCancelButton.IsVisible = false;
+        SetSyncStatus("Cancelling the sync...", Gold);
+        if (folder != null) InventorySync.Note(folder, "sync cancelled by the player");
+        await Task.Run(run.Dispose);
+        syncStarting = false;
+        SyncButton.IsEnabled = true;
+        UpdateSyncStatus();
+        SetSyncStatus("Sync cancelled. The capture is stopped and its hosts lines are removed; its certificate leaves Obelisk's prefix once HELLDIVERS 2 is closed.", Orange);
+        Append("Inventory sync: cancelled.", LauncherLine);
+    }
+
     async Task CleanUpSync(string proxy)
     {
         syncStarting = true;
         SyncButton.IsEnabled = false;
         string? failure = null, folder = null;
         bool declined = false;
-        if (NativeLinux)
-        {
-            SetSyncStatus("Cleaning up the Linux capture...", Gold);
-            var root = paths.InstallRoot;
-            failure = root == null ? "The installation folder is missing." : await Task.Run(() => InventorySync.CleanupLinux(root));
-        }
+        if (NativeCapture) failure = await CleanUpNativeAsync();
         else
         {
             SetSyncStatus("Waiting for the administrator prompt...", Gold);
@@ -658,5 +726,14 @@ public partial class MainWindow
             SetSyncStatus("Clean up failed: " + (folder == null ? "remove the HellForge-CaptureProxy lines from the hosts file."
                 : CaptureHosts.ReadFailure(folder) ?? "see " + Path.Combine(folder, "proxy.log") + "."), Red);
         else SetSyncStatus("Cleaned up: the normal game reaches its servers again.", Green);
+    }
+
+    // The player-run captures (Linux, macOS) clean up without a prompt; null on success.
+    async Task<string?> CleanUpNativeAsync()
+    {
+        SetSyncStatus(NativeMac ? "Cleaning up the capture..." : "Cleaning up the Linux capture...", Gold);
+        var root = paths.InstallRoot;
+        return root == null ? "The installation folder is missing."
+            : await Task.Run(() => NativeMac ? InventorySync.CleanupMac(root) : InventorySync.CleanupLinux(root));
     }
 }

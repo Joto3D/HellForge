@@ -27,6 +27,8 @@ public static class MacSessionStart
         start.Environment.Remove("HELLFORGE_STEAM_UDP_PROBLEM");
         // The wrapper has no terminal here: it logs to <install>/logs/wrapper-macos.log.
         start.Environment["HELLFORGE_WRAPPER_LOG"] = "1";
+        // The guest has no /etc/machine-id, and the snapshot seal needs the id the launcher sealed with.
+        if (SnapshotSeal.MachineData.MacMachineId() is { } machineId) start.Environment[SnapshotSeal.MachineData.MacMachineIdVariable] = machineId;
     }
 
     // The wrapper's whole tree, as one process-table snapshot (macOS has no /proc): children before parents, so a

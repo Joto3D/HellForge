@@ -32,7 +32,7 @@ of the game and its helpers.
 4. Follow the setup wizard. It finds Obelisk and its Voile runtime, then prepares HellForge's copy of the game under
    `~/Library/Application Support/HellForge`.
 
-HellForge's own data stays in `~/Library/Application Support/HellForge`. It does not write to Obelisk's folders.
+HellForge's own data stays in `~/Library/Application Support/HellForge`. Only [Account sync](#account-sync) writes to Obelisk's folders.
 
 ## Play
 
@@ -45,11 +45,40 @@ Mods work as on [Windows](mods.md). Code mods are built by a native macOS Zig, w
 tools** fetches once (about 55 MB from ziglang.org, checked against a pinned checksum). Zig cross-compiles them to
 Windows.
 
+## Account sync
+
+**Sync Inventory** copies your own HELLDIVERS 2 account into a profile. It needs Obelisk's HELLDIVERS 2 prefix, so start
+the game once in Obelisk first.
+
+1. Quit HELLDIVERS 2 in Obelisk, then press **Sync Inventory** in HellForge.
+2. When HellForge says so, start HELLDIVERS 2 in Obelisk, sign in and wait for your ship.
+3. Quit the game. HellForge then removes what it changed.
+
+While the sync runs, HellForge changes two of Obelisk's files and no others:
+
+- The `etc/hosts` file of Obelisk's Voile runtime gets two marked lines that send `api.live.prod.thehelldiversgame.com`
+  to this Mac.
+- Obelisk's HELLDIVERS 2 prefix trusts a one-day certificate, in `system.reg`. A backup of that file sits beside it
+  until the certificate is removed.
+
+HellForge listens on port 443 of every network interface, because a normal user cannot listen on `127.0.0.1:443` on
+macOS. It closes every connection that does not come from this Mac. macOS may ask whether `HellForge.CaptureProxy` may
+accept incoming connections; allow it.
+
+Only one sync runs at a time. The marked lines carry the sync's id, so cleaning up one sync never removes another's.
+**Cancel sync** stops the capture and removes the lines at once; the certificate leaves once nothing runs in the prefix.
+Closing HellForge stops the capture too, and a capture whose HellForge is gone ends itself.
+
+HellForge changes the prefix only while nothing runs in it, and refuses to start while HELLDIVERS 2 runs in Obelisk. If
+HellForge is killed mid-sync, its next start removes the lines and the certificate.
+
+This sends the live game's traffic through HellForge, as on Windows and Linux, so Easy Anti-Cheat may object. Super
+Credits never come over. [Account sync on Linux](linux-account-sync.md) describes the same method in detail.
+
 ## What is not supported yet
 
 | Feature | State on macOS |
 |---|---|
-| Inventory sync from the live game | Not available. Use a fresh or template profile. |
 | The filesystem sandbox | Not available. Sessions start with a notice. |
 | Intel Macs | Not supported. |
 | The in-game editor (F8) overlay | Untested on Obelisk's graphics layer. |

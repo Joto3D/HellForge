@@ -39,17 +39,17 @@ public static class InventorySync
     public const int TimeoutMinutes = 10;
     const string GameProcess = "helldivers2";
 
-    // macOS cannot sync in this version: the capture needs root helpers, /etc/hosts and a CA in the game's prefix, none of
-    // which exist under Voile. Clear this one property when a macOS capture exists; every caller asks it first.
-    public static string? UnsupportedReason => OperatingSystem.IsMacOS()
-        ? "Inventory sync is not available on macOS in this version. Profiles start fresh or from a template; premium Warbonds and Superstore items stay locked."
-        : null;
+    public const string MacProxyFolder = "capture-macos";
+
+    // macOS syncs through Obelisk's own files (MacCapture), so it needs Obelisk's runtime and HELLDIVERS 2 prefix.
+    public static string? UnsupportedReason => OperatingSystem.IsMacOS() ? MacCapture.UnavailableReason() : null;
 
     public static string? FindCaptureProxy(string? installRoot)
     {
         if (installRoot == null || UnsupportedReason != null) return null;
         var app = new InstallLayout(installRoot).App;
-        var path = OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine
+        var path = OperatingSystem.IsMacOS() ? Path.Combine(app, MacProxyFolder, LinuxProxyExe)
+            : OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine
             ? Path.Combine(app, "capture-linux", LinuxProxyExe)
             : Path.Combine(app, "capture", ProxyExe);
         return File.Exists(path) ? path : null;
@@ -111,8 +111,10 @@ public static class InventorySync
 
     // The hosts file the running platform reads. Wine programs resolve through the host resolver (review-C3.md Part 2),
     // so native Linux checks /etc/hosts; Windows keeps its system hosts path byte-for-byte.
+    // On macOS the game is a guest of Obelisk's engine, which reads its own runtime's hosts file (MacCapture).
     public static string HostsPath => OperatingSystem.IsWindows() && !LinuxNetworkBlock.UnderWine
         ? Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts")
+        : OperatingSystem.IsMacOS() ? MacCapture.HostsPath() ?? "/etc/hosts"
         : "/etc/hosts";
 
     // A capture that was killed before its cleanup leaves the live API host pointed at loopback, so the normal game
@@ -139,10 +141,14 @@ public static class InventorySync
     public static (CaptureRun? Run, CaptureProblem Refused, string? Detail) StartCaptureProxy(string installRoot, string proxyPath, string syncDir,
         string snapshotDir, ulong steamAccount, bool sessionRunning)
     {
+        // One sync at a time (MacCapture.SyncInProgress), before the sync's own folder exists.
+        if (OperatingSystem.IsMacOS() && MacCapture.SyncInProgress(installRoot) is { } busy) throw new InvalidOperationException(busy);
         if (UnsupportedReason is { } unsupported) throw new InvalidOperationException(unsupported);
         Directory.CreateDirectory(syncDir);
         if (OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine)
             return (StartLinuxCapture(installRoot, proxyPath, syncDir, snapshotDir, steamAccount, sessionRunning), CaptureProblem.None, null);
+        if (OperatingSystem.IsMacOS())
+            return (StartMacCapture(proxyPath, syncDir, snapshotDir, steamAccount, sessionRunning), CaptureProblem.None, null);
         var arguments = CaptureProxyArguments(syncDir, snapshotDir, steamAccount, CurrentUserSid());
         // An earlier attempt's failure must not be read as this one's.
         File.Delete(Path.Combine(syncDir, CaptureStart.FailureFile));
@@ -221,9 +227,50 @@ public static class InventorySync
         }
     }
 
+    // The same unprivileged proxy, listening on every interface's port 443 (a normal user cannot bind 127.0.0.1:443 here)
+    // and answering only this Mac. The CA goes into Obelisk's prefix before the hosts lines, and both are undone in the
+    // reverse order; the game itself is started by the player in Obelisk.
+    internal static CaptureRun StartMacCapture(string proxyPath, string syncDir, string snapshotDir, ulong steamAccount,
+        bool sessionRunning, Func<bool>? gameRunning = null)
+    {
+        gameRunning ??= IsGameRunning;
+        var address = LinuxCapture.CurrentAddress();
+        if (MacCapture.StartRefusal(gameRunning(), sessionRunning, address) is { } refusal)
+            throw new InvalidOperationException(refusal);
+        LinuxCapture.RestrictPrivateDirectory(syncDir);
+        var certificatePath = LinuxCapture.CertificatePath(syncDir);
+        var hosts = MacCapture.HostsPath()!;
+        var syncId = MacCapture.SyncId(syncDir);
+        Process? proxy = null;
+        MacCapture.Record? record = null;
+        try
+        {
+            proxy = Process.Start(LinuxProxyStartInfo(proxyPath, syncDir, snapshotDir, steamAccount, address!, certificatePath,
+                LinuxCapture.CapturePort)) ?? throw new InvalidOperationException("The capture proxy did not start.");
+            WaitForProxy(proxy, certificatePath, syncDir, "macOS");
+            var thumbprint = LinuxCapture.CertificateThumbprint(File.ReadAllBytes(certificatePath));
+            record = new(thumbprint, certificatePath, MacCapture.BackupPath(MacCapture.SystemRegPath()));
+            MacCapture.WriteRecord(syncDir, record);
+            MacCapture.InstallCertificate(record);
+            Note(syncDir, "capture CA added to Obelisk's HELLDIVERS 2 prefix (backup " + record.Backup + ")");
+            MacCapture.UpdateHosts(hosts, syncId, add: true);
+            if (!MacCapture.HasRedirect(hosts, syncId)) throw new InvalidOperationException("The marked hosts lines are not in " + hosts + " after writing it.");
+            Note(syncDir, "hosts lines added to " + hosts);
+            return new CaptureRun(proxy, null, syncDir, mac: true);
+        }
+        catch
+        {
+            try { if (proxy is { HasExited: false }) proxy.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            proxy?.Dispose();
+            MacCapture.RemoveRedirect(syncId, hosts);
+            if (record != null && MacCapture.RemoveCertificate(record) == null) File.Delete(MacCapture.RecordPath(syncDir));
+            throw;
+        }
+    }
+
     // The Linux proxy runs as the player and seals with the machine-bound key beside the snapshots (SnapshotSeal).
     internal static ProcessStartInfo LinuxProxyStartInfo(string proxyPath, string syncDir, string snapshotDir, ulong steamAccount,
-        string address, string certificatePath)
+        string address, string certificatePath, int listenPort = LinuxCapture.ProxyPort)
     {
         var start = new ProcessStartInfo(proxyPath) { WorkingDirectory = syncDir, UseShellExecute = false, CreateNoWindow = true };
         foreach (var argument in new[]
@@ -236,20 +283,23 @@ public static class InventorySync
             "--evidence", syncDir,
             "--seal-key", SealKeyFor(snapshotDir),
             "--steam-account", steamAccount.ToString(CultureInfo.InvariantCulture),
-            "--no-hosts", "--listen-port", LinuxCapture.ProxyPort.ToString(CultureInfo.InvariantCulture),
+            "--no-hosts", "--listen-port", listenPort.ToString(CultureInfo.InvariantCulture),
             "--real-ip", address, "--ca-cert", certificatePath
         })
             start.ArgumentList.Add(argument);
         return start;
     }
 
-    static void WaitForLinuxProxy(Process proxy, string certificatePath, string syncDir)
+    static void WaitForLinuxProxy(Process proxy, string certificatePath, string syncDir) =>
+        WaitForProxy(proxy, certificatePath, syncDir, "Linux");
+
+    static void WaitForProxy(Process proxy, string certificatePath, string syncDir, string platform)
     {
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (!File.Exists(certificatePath) || !IsListening(syncDir))
         {
-            if (proxy.HasExited) throw new InvalidOperationException("The Linux capture proxy stopped before it listened. " + ProxyLogTail(syncDir));
-            if (DateTime.UtcNow >= deadline) throw new InvalidOperationException("The Linux capture proxy did not start within 20 seconds. " + ProxyLogTail(syncDir));
+            if (proxy.HasExited) throw new InvalidOperationException("The " + platform + " capture proxy stopped before it listened. " + ProxyLogTail(syncDir));
+            if (DateTime.UtcNow >= deadline) throw new InvalidOperationException("The " + platform + " capture proxy did not start within 20 seconds. " + ProxyLogTail(syncDir));
             Thread.Sleep(100);
         }
     }
@@ -279,31 +329,58 @@ public static class InventorySync
     public static bool HasPendingLinuxCleanup(string installRoot) =>
         HasLeftoverRedirect() || LinuxCapture.PendingCertificateFolders(installRoot).Count > 0;
 
+    // The same for macOS: the marked lines in the runtime's hosts file and each recorded prefix certificate. Refused while
+    // a capture runs.
+    public static string? CleanupMac(string installRoot) => MacCapture.Cleanup(installRoot);
+
+    public static bool HasPendingMacCleanup(string installRoot) =>
+        HasLeftoverRedirect() || MacCapture.PendingFolders(installRoot).Count > 0;
+
     // A Windows capture proxy, or the native Linux proxy plus the root relay that owns /etc/hosts and 443. The launcher
     // treats either as one run: HasExited and ExitCode read the proxy; Dispose ends the Linux helper and removes its CA.
     public sealed class CaptureRun : IDisposable
     {
         readonly Process proxy;
         readonly string? syncDir;
+        readonly bool mac;
         LinuxCapture.HelperRun? helper;
         int disposed;
 
-        internal CaptureRun(Process proxy, LinuxCapture.HelperRun? helper = null, string? syncDir = null)
+        internal CaptureRun(Process proxy, LinuxCapture.HelperRun? helper = null, string? syncDir = null, bool mac = false)
         {
             this.proxy = proxy;
             this.helper = helper;
             this.syncDir = syncDir;
+            this.mac = mac;
         }
 
         public bool HasExited => proxy.HasExited;
         public int ExitCode => proxy.ExitCode;
         public int Id => proxy.Id;
 
+        // Ends the proxy (macOS): nothing may keep listening on port 443 once the launcher no longer watches it.
+        public void Stop()
+        {
+            try
+            {
+                if (proxy.HasExited) return;
+                proxy.Kill(entireProcessTree: true);
+                proxy.WaitForExit(5000);
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) == 1) return;
+            if (mac) Stop();
             proxy.Dispose();
             if (syncDir == null) { helper?.Dispose(); helper = null; return; }
+            if (mac)
+            {
+                DisposeMac(syncDir);
+                return;
+            }
             string? stop = null;
             try { stop = LinuxCapture.StopHelper(); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -324,6 +401,23 @@ public static class InventorySync
                 Note(folder, problem == null ? "capture CA removed from HELLDIVERS 2's prefix" : "Linux capture cleanup: " + problem);
             });
         }
+    }
+
+    // The hosts lines go with the proxy; the prefix certificate waits until the game and its wineserver are gone, because
+    // Wine rewrites system.reg when it exits. The next launcher start removes it if this one closes first.
+    static void DisposeMac(string folder)
+    {
+        if (MacCapture.RemoveRedirect(MacCapture.SyncId(folder)) is { } hosts) Note(folder, "macOS capture cleanup: " + hosts);
+        else Note(folder, "hosts lines removed");
+        _ = Task.Run(async () =>
+        {
+            if (IsGameRunning()) Note(folder, "waiting for HELLDIVERS 2 to close before removing the capture CA");
+            await WaitForGameExit(GameExitPoll, GameExitWait);
+            var idle = DateTime.UtcNow + TimeSpan.FromMinutes(2);
+            while (MacCapture.PrefixProblem() != null && DateTime.UtcNow < idle) await Task.Delay(GameExitPoll);
+            var problem = MacCapture.RemoveRecordedCertificate(folder);
+            Note(folder, problem == null ? "capture CA removed from Obelisk's HELLDIVERS 2 prefix" : "macOS capture cleanup: " + problem);
+        });
     }
 
     static readonly TimeSpan GameExitPoll = TimeSpan.FromSeconds(5);
@@ -375,18 +469,31 @@ public static class InventorySync
         : SyncGameState.NotStarted;
 
     // While the capture waits for the login: what is wrong so far, or null while it is on track.
-    public static string? WaitingProblem(SyncGameState state, TimeSpan sinceAsked) => state switch
+    public static string? WaitingProblem(SyncGameState state, TimeSpan sinceAsked, bool obelisk = false) => state switch
     {
-        SyncGameState.NotStarted when sinceAsked >= GameStartGrace =>
-            "Steam has not started HELLDIVERS 2. Start it from Steam yourself and pass the title screen: the sync still waits for it.",
+        SyncGameState.NotStarted when sinceAsked >= GameStartGrace => obelisk
+            ? ObeliskStartText
+            : "Steam has not started HELLDIVERS 2. Start it from Steam yourself and pass the title screen: the sync still waits for it.",
         SyncGameState.Closed =>
-            "HELLDIVERS 2 closed before its login reached the sync. Start it again from Steam and pass the title screen: the sync still waits for it.",
+            "HELLDIVERS 2 closed before its login reached the sync. Start it again " + (obelisk ? "in Obelisk" : "from Steam") +
+            " and pass the title screen: the sync still waits for it.",
         _ => null
     };
 
-    // A capture that ended with nothing: which step stopped it, from what the launcher saw of the game.
-    public static string NothingCaptured(SyncGameState state, int timeoutMinutes, string proxyLog) => state switch
+    public const string ObeliskBundleId = "com.zagrios.obelisk";
+    public const string ObeliskStartText = "Start HELLDIVERS 2 in Obelisk, sign in and wait for your ship, then quit the game.";
+
+    // The only thing HellForge does to Obelisk's app: bring it forward. The player starts the game.
+    public static void OpenObelisk()
     {
+        using var process = Process.Start(new ProcessStartInfo("/usr/bin/open", ["-b", ObeliskBundleId]) { UseShellExecute = false });
+    }
+
+    // A capture that ended with nothing: which step stopped it, from what the launcher saw of the game.
+    public static string NothingCaptured(SyncGameState state, int timeoutMinutes, string proxyLog, bool obelisk = false) => state switch
+    {
+        SyncGameState.NotStarted when obelisk =>
+            $"HELLDIVERS 2 never started in Obelisk: no game ran in {timeoutMinutes} minutes. Start it there after pressing Sync, then sync again.",
         SyncGameState.NotStarted =>
             $"HELLDIVERS 2 never started: Steam was asked to open it, but no game ran in {timeoutMinutes} minutes. " +
             "Check Steam for an update or a prompt it is waiting on, then sync again.",

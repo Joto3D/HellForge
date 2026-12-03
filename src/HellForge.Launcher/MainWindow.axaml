@@ -165,6 +165,7 @@
                   <TextBlock x:Name="PlaySyncText" Classes="muted" FontSize="12" TextWrapping="Wrap" />
                   <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2,0,0">
                     <Button x:Name="PlaySyncButton" Classes="primary" IsEnabled="{Binding #SyncButton.IsEnabled}" />
+                    <Button x:Name="PlaySyncCancelButton" Classes="ghost" Content="Cancel sync" IsVisible="{Binding #SyncCancelButton.IsVisible}" />
                     <Button x:Name="PlayReviewButton" Classes="ghost" Content="Review import" IsVisible="{Binding #ImportPanel.IsVisible}" />
                   </StackPanel>
                   <TextBlock x:Name="PlaySyncStatus" FontSize="12" TextWrapping="Wrap" IsVisible="False" />
@@ -274,6 +275,7 @@
                          Text="Experimental. During a sync the normal game shows &quot;Could not connect to Easy Anti Cheat network&quot; after the login and closes itself. The sync is finished by then, so this does not stop it; close the game if it stays open. We are looking into the cause." />
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <Button x:Name="SyncButton" Classes="primary" Content="Sync Inventory" />
+                <Button x:Name="SyncCancelButton" Classes="ghost" Content="Cancel sync" IsVisible="False" />
                 <TextBlock x:Name="SyncStatusText" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" />
               </StackPanel>
               <TextBlock x:Name="SyncDetailText" Classes="muted" FontSize="12" TextWrapping="Wrap" />

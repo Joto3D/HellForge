@@ -1071,7 +1071,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        if (!closeConfirmed && NativeLinux && (syncClosing || syncProxy != null || syncWorkingFolder != null))
+        if (!closeConfirmed && NativeCapture && (syncClosing || syncProxy != null || syncWorkingFolder != null))
         {
             e.Cancel = true;
             if (!syncClosing) _ = StopSyncForCloseAsync();
