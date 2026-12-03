@@ -1,3 +1,4 @@
+using HellForge.Core;
 using HellForge.Session;
 
 // HellForge.Session.exe: the engine's session runner (docs/engine.md).
@@ -8,7 +9,7 @@ using HellForge.Session;
 //        with the Steam broker, docs/steam-bridge.md; in development)
 //   version
 //   census <network-census.jsonl>   (a session's network census, summarised as the session's result.json holds it)
-//   network-probe <backend port> <report>   (the network block's probe as a Linux session runs it, PlaySession.NetworkProbeInProcess)
+//   network-probe <backend port> <report>   (the network block's probe of a Linux or macOS session, PlaySession.NetworkProbeInProcess)
 //   host --spec <gameOut/domain/launch.json>   (the sandbox domain host; started by hf-sandbox, not by the launcher)
 // A session reports through its run folder (logs/sessions/<run>: result.json and the rest, as the launcher reads them);
 // anything that stops it before that folder exists goes to logs/session-runner.log.
@@ -34,6 +35,12 @@ if (args.Length == 2 && args[0] == "census")
 }
 if (args.Length == 3 && args[0] == "network-probe" && int.TryParse(args[1], out var probePort))
     return PlaySession.NetworkProbeInProcess(probePort, args[2]);
+// macOS setup: proves the offline policy from inside the engine and leaves the marker the launcher looks for.
+if (args is ["network-block", "install", var blockRoot])
+{
+    try { await LinuxNetworkBlock.Install(new InstallLayout(blockRoot)); return 0; }
+    catch (InvalidOperationException error) { Console.Error.WriteLine("hellforge-macos: " + error.Message); return 1; }
+}
 if (args.Length == 0 || args[0] != "play")
 {
     Console.Error.WriteLine(Usage);

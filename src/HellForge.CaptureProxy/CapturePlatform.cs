@@ -70,19 +70,21 @@ static class CapturePlatform
     // Program.cs; Linux gets the same guarantee from the directory and file modes.
     public static void RestrictDirectory(string path)
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     public static void RestrictFile(string path)
     {
-        if (!OperatingSystem.IsLinux() || !File.Exists(path)) return;
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) || !File.Exists(path)) return;
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
     public static void FlushDns()
     {
         if (IsWindows) { Run("ipconfig", "/flushdns"); return; }
+        // The capture does not run on macOS in this version (InventorySync.UnsupportedReason); nothing to flush.
+        if (OperatingSystem.IsMacOS()) return;
         // Wine's lookups end in the host resolver. systemd-resolved is the only common cache on the supported systems;
         // a missing or different resolver needs no action because /etc/hosts is read per lookup.
         foreach (var resolvectl in new[] { "/usr/bin/resolvectl", "/bin/resolvectl" })

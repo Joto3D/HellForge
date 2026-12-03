@@ -62,7 +62,7 @@ public static class DownpatchMaker
         {
             var path = Path.Combine(game, file.Path);
             if (File.Exists(path + GameSettings.OriginalSuffix)) path += GameSettings.OriginalSuffix;
-            if (OperatingSystem.IsLinux()) path = LocalInstall.NoLinks(path, game);
+            if (LocalInstall.ResolvesParentLinks) path = LocalInstall.NoLinks(path, game);
             var info = new FileInfo(path);
             if (!info.Exists) throw new InvalidDataException($"HellForge's game copy lacks {file.Path}: run Check and repair first.");
             var sha1 = Sha1(path, count => progress?.Invoke(new("Checking HellForge's game files", done += count, total, file.Path)), cancellation);

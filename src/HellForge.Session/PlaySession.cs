@@ -643,7 +643,7 @@ sealed partial class PlaySession(PlayOptions options)
         var v4 = External(System.Net.Sockets.AddressFamily.InterNetwork, "192.0.2.1");
         var v6 = External(System.Net.Sockets.AddressFamily.InterNetworkV6, "2001:db8::1");
         File.WriteAllText(report, "{\"loopbackHttpPassed\":" + (local ? "true" : "false") + ",\"externalIpv4TcpError\":" + v4 + ",\"externalIpv6TcpError\":" + v6 + "}");
-        return local && v4 == 10013 ? 0 : 1;
+        return NetworkBlockProbe.InProcessPasses(local, v4) ? 0 : 1;
     }
 
     // The Steam ownership check, against the given steam_api64.dll. A recent passed check stands in for it while
@@ -902,11 +902,12 @@ sealed partial class PlaySession(PlayOptions options)
     {
         var marker = Path.Combine(install.Root, "network-block", "wfp-block.json");
         wfpOnly = Environment.GetEnvironmentVariable("HELLFORGE_WFP_ONLY") == "1" || File.Exists(marker);
-        linuxNamespace = Environment.GetEnvironmentVariable("HELLFORGE_LINUX_NETNS") == "1";
-        if (!linuxNamespace && (UnderWine() || (File.Exists(marker) && File.ReadAllText(marker).Contains("linux-netns", StringComparison.Ordinal))))
-            throw new SessionFailure("On Linux, HellForge's game runs only in its network namespace: start HellForge with linux/hellforge-linux.sh.");
+        // macOS: the LKD offline policy, proved by the same in-process probe (told by the wrapper, never trusted alone).
+        linuxNamespace = Environment.GetEnvironmentVariable("HELLFORGE_LINUX_NETNS") == "1" || MacNetworkBlock.Requested;
+        if (!linuxNamespace && (UnderWine() || (File.Exists(marker) && File.ReadAllText(marker).Contains("linux-netns", StringComparison.Ordinal)) || MacNetworkBlock.MarkerIsLkd(install.Root)))
+            throw new SessionFailure(MacNetworkBlock.MarkerIsLkd(install.Root) ? MacNetworkBlock.WrapperRequired : "On Linux, HellForge's game runs only in its network namespace: start HellForge with linux/hellforge-linux.sh.");
         if (!linuxNamespace && !wfpOnly && options.Sandbox) wfpOnly = SwitchToWfpBlock();
-        if (linuxNamespace) { result["networkBlock"] = "linux-netns"; return 0; }
+        if (linuxNamespace) { result["networkBlock"] = MacNetworkBlock.Requested ? MacPlatform.NetworkBlockKind : "linux-netns"; return 0; }
         if (wfpOnly)
         {
             result["networkBlock"] = "wfp";
@@ -992,7 +993,7 @@ sealed partial class PlaySession(PlayOptions options)
                 "restore it from quarantine and exclude the HellForge folder, or run Settings > Installation again to put the block back.");
         var problem = RunNetworkProbe(probe, linuxNamespace, wfpOnly, "network-probe.json");
         if (problem == null) { NoteOffline(probe); return; }
-        if (linuxNamespace) throw new SessionFailure($"The network namespace is not holding: {problem}.");
+        if (linuxNamespace) throw new SessionFailure(MacNetworkBlock.Requested ? $"The offline policy is not holding: {problem}." : $"The network namespace is not holding: {problem}.");
         if (!wfpOnly) throw new SessionFailure($"The network block is not holding: {problem}. Run Settings > Installation to place it again.");
         result["networkControlBefore"] = result["networkControl"]?.DeepClone();
         var why = PlaceWfpBlock("the block's check failed: " + problem, "network-block-repair.json", "networkBlockRepair",
@@ -1020,7 +1021,7 @@ sealed partial class PlaySession(PlayOptions options)
             : Tools.Run(probe, otherPort == null ? [origin.Port.ToString(), networkReport] : [origin.Port.ToString(), networkReport, otherPort], timeoutMs: 10000);
         var network = Tools.ReadJson(networkReport);
         result["networkControl"] = network?.DeepClone();
-        return NetworkBlockProbe.Problem(network, otherPort != null) ?? (probeExit != 0 ? $"the network block's check ended with exit code {probeExit}" : null);
+        return NetworkBlockProbe.Problem(network, otherPort != null) ?? (probeExit != 0 ? $"the network block's check ended with exit code {probeExit}" : null) ?? (linuxNamespace && MacNetworkBlock.Requested ? MacNetworkBlock.SessionProblem() : null);
     }
 
     // Starts the copied game in its job (low-integrity and brokered when sandboxed), then resumes it after the status is

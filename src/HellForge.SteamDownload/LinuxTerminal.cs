@@ -2,8 +2,19 @@ namespace HellForge.SteamDownload;
 
 // A terminal window program on Linux, for SteamCMD: the launcher has no terminal of its own, and SteamCMD asks for the
 // password in one. Before: the program's arguments that come before the command to run, as its own manual gives them.
-public sealed record LinuxTerminal(string Program, IReadOnlyList<string> Before)
+// On macOS it is Terminal.app, started with open: it takes a script file, not a command, so MacApp is set.
+public sealed record LinuxTerminal(string Program, IReadOnlyList<string> Before, bool MacApp = false)
 {
+    const string MacOpen = "/usr/bin/open";
+
+    // Terminal.app runs a file, so the command is written into one that only the player can run.
+    public static void WriteMacScript(string file, string text)
+    {
+        File.WriteAllText(file, text);
+        if (OperatingSystem.IsWindows()) return;
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
     // In the order tried: the desktops' own terminals first, then the common others. Each takes the command as
     // separate arguments after these. Several hand the command to a terminal that is already open and end at once,
     // which SteamCmd.StartInTerminal allows for, so none needs an option to stay.
@@ -23,7 +34,9 @@ public sealed record LinuxTerminal(string Program, IReadOnlyList<string> Before)
     ];
 
     // The first known terminal on PATH, or null: SteamCMD is then not offered, and the other ways remain.
-    public static LinuxTerminal? Find() => Find(Environment.GetEnvironmentVariable("PATH"), IsProgram);
+    public static LinuxTerminal? Find() => OperatingSystem.IsMacOS()
+        ? File.Exists(MacOpen) && Directory.Exists("/System/Applications/Utilities/Terminal.app") ? new(MacOpen, ["-a", "Terminal"], MacApp: true) : null
+        : Find(Environment.GetEnvironmentVariable("PATH"), IsProgram);
 
     public static LinuxTerminal? Find(string? path, Func<string, bool> isProgram)
     {

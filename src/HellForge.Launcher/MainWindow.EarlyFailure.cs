@@ -18,6 +18,10 @@ public partial class MainWindow
             return;
         }
         var failureLogs = paths.InstallRoot == null ? "Sessions run in installations made with HellForge-Setup."
+            : MacPlatform.IsMacHost
+                ? "Check " + Path.Combine(paths.InstallRoot, "logs", "wrapper-macos.log") +
+                    " for the wrapper's output and " + Path.Combine(paths.InstallRoot, "logs", "session-runner.log") +
+                    " for errors after the Windows session runner starts."
             : OperatingSystem.IsLinux()
                 ? "Check " + Path.Combine(paths.InstallRoot, "logs", "linux-session-wrapper.log") +
                     " for Bash/Proton output and " + Path.Combine(paths.InstallRoot, "logs", "session-runner.log") +
@@ -37,6 +41,7 @@ public partial class MainWindow
         if (paths.InstallRoot == null) return null;
         var logs = Path.Combine(paths.InstallRoot, "logs");
         if (HellForge.Core.EarlySessionFailure.Reason(logs, runnerStartedUtc) is { } reason) return reason;
+        // macOS: the status line names wrapper-macos.log; only the Linux wrapper's log has a parser.
         return OperatingSystem.IsLinux() ? HellForge.Core.EarlySessionFailure.WrapperReason(logs, runnerStartedUtc) : null;
     }
 

@@ -59,6 +59,8 @@ static partial class Launch
     static bool SandboxChoice(Dictionary<string, string> options, InstallSessionPaths paths)
     {
         var sandbox = options.ContainsKey("--sandbox") ? Yes(options, "--sandbox", false) : SessionRunner.SandboxByDefault(paths);
+        if (sandbox && MacPlatform.IsMacHost)
+            throw new InvalidDataException("The sandbox is not available on macOS. The game was not started. To run without the sandbox, turn off Settings > Sandbox.");
         if (sandbox && OperatingSystem.IsLinux() && SessionRunner.LinuxSandboxProgramProblem(paths) is { } sandboxProblem)
             throw new InvalidDataException("The Linux sandbox could not start: " + sandboxProblem +
                 ". The game was not started. To run without the sandbox, turn off Settings > Sandbox.");
@@ -223,7 +225,8 @@ static partial class Launch
             },
             // how the copy is kept offline: the WFP filters or the Linux namespace setup placed, else the Windows Firewall rules,
             // which the session runner checks before each session and installs when missing (one Windows prompt)
-            networkBlock = LinuxNetworkBlock.MarkerIsEmulated(install.Root) ? "linux-netns"
+            networkBlock = MacNetworkBlock.MarkerIsLkd(install.Root) ? MacPlatform.NetworkBlockKind
+                : LinuxNetworkBlock.MarkerIsEmulated(install.Root) ? "linux-netns"
                 : File.Exists(LinuxNetworkBlock.MarkerPath(install.Root)) ? "wfp" : "firewall",
             settings = new
             {

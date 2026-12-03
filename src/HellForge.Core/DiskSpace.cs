@@ -24,7 +24,7 @@ public static class DiskSpace
         var fileSystems = writes.Where(write => write.Bytes > 0)
             .Select(write => (Write: write, Space: lookup(write.Folder)))
             .GroupBy(entry => entry.Space.Name,
-                OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+                LocalInstall.ResolvesParentLinks ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         foreach (var fileSystem in fileSystems)
         {
             var space = fileSystem.First().Space;
@@ -41,7 +41,8 @@ public static class DiskSpace
     public static DiskSpaceInfo ForFolder(string folder)
     {
         var full = LocalInstall.FullPath(folder);
-        if (!OperatingSystem.IsLinux())
+        // macOS has mount points like Linux: /Volumes/<name> is another file system than /.
+        if (!LocalInstall.ResolvesParentLinks)
         {
             var root = Path.GetPathRoot(full) ?? throw new InvalidDataException("The folder has no file system root: " + folder);
             var drive = new DriveInfo(root);

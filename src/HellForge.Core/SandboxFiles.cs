@@ -44,8 +44,8 @@ internal static class SandboxFiles
     // other architecture fail closed instead of invoking a different syscall number.
     static void EnsureSupported()
     {
-        if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
-            throw new InvalidDataException("The Linux sandbox copy-back is implemented for x86_64 only.");
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            throw new InvalidDataException("The Linux sandbox copy-back is implemented for Linux x86_64 only (there is no sandbox on macOS).");
     }
 
     static int OpenRoot(string path)

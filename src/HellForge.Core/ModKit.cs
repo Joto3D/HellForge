@@ -11,9 +11,10 @@ namespace HellForge.Core;
 // sdk/cmake, so the same CMake files work in either.
 public sealed record ModSdk(string Folder, string Tools, string Template, string Docs)
 {
-    // Windows sessions compile with the pinned zig.exe; a Linux host compiles natively with zig-linux (tools.json).
+    // Windows sessions compile with the pinned zig.exe; a Linux host compiles natively with zig-linux and a macOS host
+    // with zig-macos (tools.json).
     public string Zig => Path.Combine(Tools, "zig", "zig.exe");
-    public string NativeZig => Path.Combine(Tools, "zig-linux", "zig");
+    public string NativeZig => Path.Combine(Tools, OperatingSystem.IsMacOS() ? "zig-macos" : "zig-linux", "zig");
 
     // The SDK of an installation, else of the repository a folder is in (searching upwards from it).
     public static ModSdk? Find(string start)
@@ -96,7 +97,7 @@ public static partial class ModKit
     {
         modFolder = Path.GetFullPath(modFolder);
         sdk ??= ModSdk.Find(modFolder) ?? throw new IOException("The mod SDK was not found above " + modFolder + ".");
-        var linuxHost = OperatingSystem.IsLinux();
+        var linuxHost = NativeHost;
         var zig = Compiler(sdk, linuxHost, NativeBuildOnly);
         if (!File.Exists(zig)) throw new IOException("The mod tools are missing: install them with the Mods page's Install mod tools (or HellForge.Cli mod-tools).");
         var dllName = CodeDll(modFolder);
@@ -126,7 +127,7 @@ public static partial class ModKit
     // built natively before the session, and one without a build stays off.
     public static string Compiler(ModSdk sdk, bool linuxHost, bool nativeOnly)
     {
-        if (linuxHost) return NativeLinuxZig(sdk) ?? throw new IOException("The native Linux Zig is missing: install it with the Mods page's Install mod tools (or HellForge.Cli mod-tools), set ZIG, or put zig on PATH.");
+        if (linuxHost) return NativeLinuxZig(sdk) ?? throw new IOException($"The native {(OperatingSystem.IsMacOS() ? "macOS" : "Linux")} Zig is missing: install it with the Mods page's Install mod tools (or HellForge.Cli mod-tools), set ZIG, or put zig on PATH.");
         if (nativeOnly) throw new IOException("Source mods are built with the native Linux Zig before the session; this build did not run, so the mod stays off rather than compiling tools/zig/zig.exe under Wine. Use the Mods page's Install mod tools, then start the session again.");
         return sdk.Zig;
     }
@@ -175,7 +176,11 @@ public static partial class ModKit
 
     // The host whose tools an installation needs: Windows sessions and IDEs keep zig.exe, CMake and Ninja; a Linux host
     // installs zig-linux, which builds its source mods natively before a session.
-    public static string HostPlatform => OperatingSystem.IsLinux() ? "linux-x64" : "windows-x64";
+    // macOS compiles natively too (aarch64): its launcher is native, unlike a Windows session.
+    public static string HostPlatform => OperatingSystem.IsLinux() ? "linux-x64" : OperatingSystem.IsMacOS() ? "macos-arm64" : "windows-x64";
+
+    // Whether this host compiles mods with a native Zig it runs itself (Linux, macOS), not the pinned zig.exe.
+    public static bool NativeHost => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
     public static IReadOnlyList<ModTool> ToolsForThisPlatform(ModSdk sdk, bool ide = false) =>
         Tools(sdk).Where(t => t.Platform == HostPlatform && (ide || !t.Ide)).ToList();
@@ -192,7 +197,7 @@ public static partial class ModKit
     {
         var tools = Tools(sdk);
         var version = tools.FirstOrDefault(t => t.Name == "zig")?.Version
-            ?? tools.FirstOrDefault(t => t.Name == "zig-linux")?.Version ?? "no zig";
+            ?? tools.FirstOrDefault(t => t.Name == "zig-linux")?.Version ?? tools.FirstOrDefault(t => t.Name == "zig-macos")?.Version ?? "no zig";
         return "zig " + version + " / x86_64-windows-gnu";
     }
 
@@ -215,7 +220,7 @@ public static partial class ModKit
     static bool CanRun(string path)
     {
         if (!File.Exists(path)) return false;
-        if (!OperatingSystem.IsLinux()) return true;
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) return true;
         try
         {
             const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
@@ -240,7 +245,7 @@ public static partial class ModKit
         return null;
     }
 
-    // Downloads the pinned tools into the SDK's tools folder (Zig; CMake and Ninja too with ide; zig-linux on Linux),
+    // Downloads the pinned tools into the SDK's tools folder (Zig; CMake and Ninja too with ide; zig-linux on Linux, zig-macos on macOS),
     // each checked against its SHA-256 before it is unpacked. Tools already there at their pinned archive are kept.
     public static async Task InstallToolsAsync(ModSdk sdk, bool ide, Action<string> progress, CancellationToken cancel = default)
     {
@@ -278,7 +283,8 @@ public static partial class ModKit
     static string ArchivePath(ModSdk sdk, ModTool tool) => Path.Combine(sdk.Tools, "downloads", Path.GetFileName(new Uri(tool.Url).AbsolutePath));
 
     // Zig's own cache (the runtime libraries it builds for the target), beside the tools; the native host's is its own.
-    public static string ZigCache(ModSdk sdk, bool linuxHost) => Path.Combine(sdk.Tools, linuxHost ? "zig-cache-linux" : "zig-cache");
+    public static string ZigCache(ModSdk sdk, bool linuxHost) =>
+        Path.Combine(sdk.Tools, linuxHost ? OperatingSystem.IsMacOS() ? "zig-cache-macos" : "zig-cache-linux" : "zig-cache");
 
     static void WriteFileList(string folder)
     {
@@ -322,8 +328,8 @@ public static partial class ModKit
         var marker = Path.Combine(sdk.Tools, tool.Name, MarkerName);
         if (File.Exists(marker)) File.Delete(marker);
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(20) }) await InstallToolAsync(http, sdk, tool, progress, cancel);
-        var cache = ZigCache(sdk, tool.Name == "zig-linux");
-        if (tool.Name is "zig" or "zig-linux" && Directory.Exists(cache)) await RetryWhileHeld(() => Directory.Delete(cache, true), progress, cancel);
+        var cache = ZigCache(sdk, tool.Name is "zig-linux" or "zig-macos");
+        if (tool.Name is "zig" or "zig-linux" or "zig-macos" && Directory.Exists(cache)) await RetryWhileHeld(() => Directory.Delete(cache, true), progress, cancel);
     }
 
     static bool ArchiveReady(ModTool tool, string archive) =>
@@ -332,7 +338,7 @@ public static partial class ModKit
     // tar keeps the executable bit, but an installation copied from Windows or unpacked with another program may not.
     static void EnsureExecutable(string path)
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) return;
         const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
         File.SetUnixFileMode(path, File.GetUnixFileMode(path) | execute);
     }
@@ -369,7 +375,7 @@ public static partial class ModKit
         else await RetryWhileHeld(() => Directory.Move(staging, destination), progress, cancel);
     }
 
-    // Zig's Linux archive is .tar.xz and HDiffPatch's is .tar.gz; the system tar, with the matching decompressor, unpacks
+    // Zig's Linux and macOS archives are .tar.xz and HDiffPatch's is .tar.gz; the system tar, with the matching decompressor, unpacks
     // both. No managed fallback: a missing tar is reported clearly instead of leaving a half-installed tool.
     static void ExtractTar(string archive, string staging)
     {

@@ -21,6 +21,10 @@ public static class LocalInstall
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
+    // Linux and macOS resolve links above a guarded folder (Fedora's /home, macOS's /var and /tmp) and refuse them below it;
+    // Windows refuses a link anywhere on the path.
+    public static bool ResolvesParentLinks => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+
     public static string FullPath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     public static bool Within(string path, string root) =>
@@ -41,7 +45,7 @@ public static class LocalInstall
     public static string NoLinks(string path, string protectedRoot)
     {
         var full = FullPath(path);
-        if (!OperatingSystem.IsLinux())
+        if (!ResolvesParentLinks)
         {
             NoLinks(full);
             return full;
@@ -49,7 +53,9 @@ public static class LocalInstall
 
         var root = FullPath(protectedRoot);
         var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        if (!full.Equals(root, StringComparison.Ordinal) && !full.StartsWith(prefix, StringComparison.Ordinal))
+        // APFS is case-insensitive by default, so a path spelled in another case is the same folder there.
+        var compare = OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!full.Equals(root, compare) && !full.StartsWith(prefix, compare))
             throw new ArgumentException("The path must be inside the folder HellForge protects: " + root, nameof(path));
         var realRoot = ResolveParentLinks(root);
         var current = realRoot;
@@ -72,7 +78,7 @@ public static class LocalInstall
         try
         {
             fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-            if (OperatingSystem.IsLinux()) safeRoot = NoLinks(fullRoot, fullRoot);
+            if (ResolvesParentLinks) safeRoot = NoLinks(fullRoot, fullRoot);
             else { RefuseLink(fullRoot); safeRoot = fullRoot; }
         }
         catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
@@ -122,7 +128,7 @@ public static class LocalInstall
     internal static string ResolveParentLinks(string path)
     {
         var full = FullPath(path);
-        if (!OperatingSystem.IsLinux()) return full;
+        if (!ResolvesParentLinks) return full;
         var name = Path.GetFileName(full);
         var parent = Path.GetDirectoryName(full);
         if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(parent)) return full;
@@ -134,7 +140,7 @@ public static class LocalInstall
     internal static string ResolveLinks(string path)
     {
         var full = FullPath(path);
-        if (!OperatingSystem.IsLinux()) return full;
+        if (!ResolvesParentLinks) return full;
         var root = Path.GetPathRoot(full);
         if (string.IsNullOrEmpty(root)) return full;
         var current = root;

@@ -8,12 +8,15 @@ namespace HellForge.Launcher;
 // these files when it closes.
 public partial class MainWindow
 {
+    // The normal game's settings are Windows files (Documents, Steam's userdata); Linux and macOS have no such folder to read.
+    static bool NoVanillaSettings => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+
     void InitializeSettingsImport()
     {
-        ImportSettingsButton.IsVisible = ImportControlsBox.IsVisible = !OperatingSystem.IsLinux();
+        ImportSettingsButton.IsVisible = ImportControlsBox.IsVisible = !NoVanillaSettings;
         ImportSettingsButton.Click += (_, _) =>
         {
-            if (OperatingSystem.IsLinux() || runner.IsRunning || paths.InstallRoot == null) return;
+            if (NoVanillaSettings || runner.IsRunning || paths.InstallRoot == null) return;
             var install = new InstallLayout(paths.InstallRoot);
             var withControls = ImportControlsBox.IsChecked == true;
             try

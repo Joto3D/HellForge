@@ -20,10 +20,15 @@ public sealed class SessionRunner
 {
     Process? controller;
     int? exitCode;
+    string? macInstallRoot;
 
-    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || MacSessionStart.Available;
 
-    public static string UnsupportedMessage => "Sessions are supported on Windows and experimental on Linux.";
+    public static string UnsupportedMessage => MacPlatform.IsMacHost ? MacPlatform.UnsupportedReason
+        : "Sessions are supported on Windows and experimental on Linux.";
+
+    // STOP ends a stuck session's process tree after a grace period on Linux and macOS; Windows keeps its own cleanup.
+    public static bool StopEscalates => OperatingSystem.IsLinux() || MacPlatform.IsMacHost;
 
     public bool IsRunning => controller is { HasExited: false };
     public int? ProcessId => controller?.Id;
@@ -170,13 +175,23 @@ public sealed class SessionRunner
             start.Environment["HELLFORGE_DIFFICULTY_FIELDWATCH"] = fieldWatch;
     }
 
+    // The sandbox is Linux-only: macOS refuses it rather than run the Windows low-integrity sandbox under Wine.
+    static void RefuseMacSandbox(SessionOptions options)
+    {
+        if (MacPlatform.IsMacHost && options.Sandbox)
+            throw new InvalidOperationException("The sandbox is not available on macOS. The game was not started. To run without the sandbox, turn off Settings > Sandbox.");
+    }
+
     public void Start(ISessionPaths paths, LocalProfile profile, SessionOptions options)
     {
         if (!IsSupported) throw new PlatformNotSupportedException(UnsupportedMessage);
         if (IsRunning) return;
         if (paths.InstallRoot == null) throw new InvalidOperationException("Sessions run in installations made with HellForge-Setup.");
         var linux = OperatingSystem.IsLinux();
-        var prefix = linux ? WinePath.PrefixFromInstallRoot(paths.InstallRoot) : null;
+        var mac = MacPlatform.IsMacHost;
+        RefuseMacSandbox(options);
+        var wrapped = linux || mac;
+        var prefix = wrapped ? WinePath.PrefixFromInstallRoot(paths.InstallRoot) : null;
         var arguments = Arguments(paths, profile, options, prefix);
         LinuxNetworkBlock.GuardSession(paths.InstallRoot!);
         if (linux && options.Sandbox && LinuxSandboxProgramProblem(paths) is { } sandboxProblem)
@@ -187,7 +202,7 @@ public sealed class SessionRunner
         // session wrapper. On a cache miss PlaySession's own ownership probe gets the account under Wine.
         var steamAccount = linux ? SteamAccount.Current() : null;
         var wrapper = Path.Combine(paths.InstallRoot!, "app", "linux", "hellforge-linux.sh");
-        var start = new ProcessStartInfo(linux ? "bash" : paths.Session)
+        var start = new ProcessStartInfo(wrapped ? "bash" : paths.Session)
         {
             WorkingDirectory = paths.Root,
             UseShellExecute = false,
@@ -199,6 +214,7 @@ public sealed class SessionRunner
             start.ArgumentList.Add(paths.Session);
             ConfigureLinuxStart(start, paths, options, prefix!, steamAccount);
         }
+        else if (mac) ConfigureMacStart(start, paths, options, prefix!);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         // The mod loader has HellForge.Cli write a dump at the game's first crash (WriteCrashDump); the game inherits
         // the session runner's environment.
@@ -248,6 +264,15 @@ public sealed class SessionRunner
         ConfigureSyncProton(start, SteamLocator.SteamRoot(install));
     }
 
+    // The wrapper's command line and environment on macOS; the install root is kept for ending the process tree on STOP.
+    void ConfigureMacStart(ProcessStartInfo start, ISessionPaths paths, SessionOptions options, string prefix)
+    {
+        start.ArgumentList.Add(MacSessionStart.Wrapper(paths.InstallRoot!));
+        start.ArgumentList.Add(paths.Session);
+        MacSessionStart.Configure(start, paths.InstallRoot!, options, prefix);
+        macInstallRoot = paths.InstallRoot;
+    }
+
     // Sync Inventory opens the normal game with the Proton Steam picks for HELLDIVERS 2 (Steam's CompatToolMapping, else
     // the prefix's config_info), while a session uses the one setup saved (proton-selection.json). The two can differ
     // without a word (#500), so the wrapper logs both at session start.
@@ -277,7 +302,7 @@ public sealed class SessionRunner
         var runId = SessionFiles.Text(session, "runId");
         if (runId.Length == 0 || runId == previousRunId) return null;
         var run = SessionFiles.Text(session, "run");
-        if (OperatingSystem.IsLinux() && paths.InstallRoot != null && IsWineDrivePath(run))
+        if ((OperatingSystem.IsLinux() || MacPlatform.IsMacHost) && paths.InstallRoot != null && IsWineDrivePath(run))
             run = WinePath.ToHostPath(run, WinePath.PrefixFromInstallRoot(paths.InstallRoot!));
         return run.Length > 0 ? run : null;
     }
@@ -285,7 +310,7 @@ public sealed class SessionRunner
     // The newest run folder, whatever started it, or null.
     public static string? LatestRun(ISessionPaths paths) =>
         SessionFiles.ReadJson(paths.SessionFile) is { } session && SessionFiles.Text(session, "run") is { Length: > 0 } run
-            ? OperatingSystem.IsLinux() && paths.InstallRoot != null && IsWineDrivePath(run)
+            ? (OperatingSystem.IsLinux() || MacPlatform.IsMacHost) && paths.InstallRoot != null && IsWineDrivePath(run)
                 ? WinePath.ToHostPath(run, WinePath.PrefixFromInstallRoot(paths.InstallRoot!))
                 : run
             : null;
@@ -318,12 +343,13 @@ public sealed class SessionRunner
     public static void SignalStop(string runDirectory, bool now = false) =>
         File.WriteAllText(Path.Combine(runDirectory, "stop-observation.signal"), now ? StopNowSignal : "stop");
 
-    // Used before a run directory exists, when the session runner has not started the game yet, and on Linux when closing
+    // Used before a run directory exists, when the session runner has not started the game yet, and on Linux and macOS when closing
     // the launcher after a stop did not finish in time. The latter skips the session runner's own cleanup.
     public void Kill()
     {
         if (!IsRunning) return;
         if (OperatingSystem.IsLinux()) controller!.Kill(entireProcessTree: true);
+        else if (MacPlatform.IsMacHost && macInstallRoot != null) MacSessionStart.KillTree(controller!, macInstallRoot);
         else controller!.Kill();
     }
 

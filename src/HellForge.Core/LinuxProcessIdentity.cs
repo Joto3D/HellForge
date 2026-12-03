@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace HellForge.Core;
 
-// Linux process identity for the native supervisor and its tests: a pid names a host process and its start time
+// Linux (and macOS, through libproc) process identity for the native supervisor and its tests: a pid names a host process and its start time
 // distinguishes a reused pid. Nothing here opens the process or needs ptrace. The Wine runner's heartbeat is its liveness
 // signal because Wine reports Windows pids, not these host pids.
 public static class LinuxProcessIdentity
@@ -11,6 +11,7 @@ public static class LinuxProcessIdentity
 
     public static ProcessStat? Read(int pid)
     {
+        if (OperatingSystem.IsMacOS()) return MacProcesses.Stat(pid);
         if (!OperatingSystem.IsLinux() || pid <= 0) return null;
         try
         {

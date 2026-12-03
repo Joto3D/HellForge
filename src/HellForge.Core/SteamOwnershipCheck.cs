@@ -15,6 +15,10 @@ public static class SteamOwnershipCheck
     public sealed record LinuxProbeRequest(string Wrapper, string Proton, string InstallRoot, string Prefix, string SteamRoot,
         string Probe, string SteamApi, string WorkRoot, string EvidencePath, TimeSpan Timeout, string? PrivateResult = null);
 
+    // The macOS wrapper takes no Proton and no Steam folder: the engine is Voile's and the Steam client is Obelisk's.
+    public sealed record MacProbeRequest(string Wrapper, string InstallRoot, string Prefix, string Probe, string SteamApi,
+        string WorkRoot, string EvidencePath, TimeSpan Timeout, string? PrivateResult = null);
+
     sealed record PreparedProbe(string Run, string Library, string Hash, string Report);
 
     public const uint AppId = 553850;
@@ -163,6 +167,54 @@ public static class SteamOwnershipCheck
             // The private handoff names the account; read it here, then delete it even when the probe timed out.
             if (request.PrivateResult is { Length: > 0 } privateResult) SteamAccount.RememberProbe(privateResult);
         }
+    }
+
+    // The same probe on macOS, through app/macos/hellforge-macos.sh (Voile's engine, Obelisk's Steam host). The report is
+    // authoritative here too, so a probe that outlives its report is stopped rather than waited for.
+    public static int RunProbeThroughMacWrapper(MacProbeRequest request)
+    {
+        try
+        {
+            if (MacPlatform.VoileRoot() is not { } voile) throw new InvalidDataException(MacPlatform.UnsupportedReason);
+            var prepared = PrepareProbe(request.Probe, request.SteamApi, request.WorkRoot);
+            var start = new ProcessStartInfo("bash") { WorkingDirectory = request.InstallRoot, UseShellExecute = false, CreateNoWindow = true };
+            start.ArgumentList.Add(request.Wrapper);
+            start.ArgumentList.Add(request.Probe);
+            AddProbeArguments(start, prepared, useWinePaths: true, prefix: request.Prefix, request.PrivateResult);
+            start.Environment[MacPlatform.InstallEnvVar] = request.InstallRoot;
+            start.Environment[MacPlatform.PrefixEnvVar] = request.Prefix;
+            start.Environment[MacPlatform.VoileEnvVar] = voile;
+            start.Environment[MacPlatform.NetPolicyEnvVar] = "offline";
+            if (OperatingSystem.IsMacOS()) MacSteamHost.AddTo(start);
+            start.Environment["HELLFORGE_WRAPPER_LOG"] = "1";
+            start.Environment["HELLFORGE_WORKING_DIRECTORY"] = prepared.Run;
+            start.Environment["HELLFORGE_SKIP_LIVE_WAR"] = "1";
+            start.Environment["HELLFORGE_SKIP_MOD_TOOLS"] = "1";
+            start.Environment["HELLFORGE_WAIT_FOR_PROCESSES"] = "0";
+            start.Environment.Remove("HELLFORGE_STEAM_UDP");
+            start.Environment.Remove(MacPlatform.RelayFileEnvVar);
+            using var process = Process.Start(start) ?? throw new InvalidDataException("The macOS Steam ownership check did not start.");
+            return WaitForLinuxProbe(process, prepared.Report, request.EvidencePath, request.Timeout);
+        }
+        finally
+        {
+            if (request.PrivateResult is { Length: > 0 } privateResult) SteamAccount.RememberProbe(privateResult);
+        }
+    }
+
+    // The line of the macOS wrapper's log that explains why it stopped: its own "hellforge-macos:" line, else the last
+    // line. Null when the log is from an earlier run (the wrapper truncates it when it starts), missing or empty.
+    public static string? ReadMacWrapperProblem(string path, DateTime notBeforeUtc)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists || file.LastWriteTimeUtc < notBeforeUtc) return null;
+            var lines = File.ReadAllLines(path).Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
+            var chosen = lines.FirstOrDefault(line => line.Contains("hellforge-macos:", StringComparison.Ordinal)) ?? lines.LastOrDefault();
+            return chosen is { Length: > 300 } ? chosen[..300] : chosen;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     static PreparedProbe PrepareProbe(string probe, string steamApi, string workRoot)

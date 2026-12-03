@@ -40,6 +40,8 @@ sealed partial class PlaySession
 
     void ConfigureLinuxSandbox()
     {
+        if (options.Sandbox && MacPlatform.UnderMacWrapper)
+            throw new SessionFailure("The sandbox is not available on macOS. Run without it: turn off Settings > Sandbox.");
         linuxSandbox = options.Sandbox && LinuxNetworkBlock.UnderWine;
         if (options.Sandbox && OperatingSystem.IsLinux() && !linuxSandbox)
             throw new SessionFailure("The Linux sandbox runs through HellForge's Linux wrapper, not as a native session. Start HellForge with app/linux/hellforge-linux.sh.");

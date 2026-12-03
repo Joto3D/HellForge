@@ -24,6 +24,8 @@ Every HellForge document, by who it is for, and what an installation holds. To i
   in Desktop Mode, the shader cache and SteamOS updates.
 - [Backing up and removing HellForge on Linux](linux-backup-and-removal.md): for Linux players; prefix backup and
   restore, and what uninstall removes and leaves.
+- [HellForge on macOS](macos.md): the experimental setup for Apple silicon Macs with Obelisk: installing, playing and
+  what is not supported yet.
 - [Your installation](#your-installation) (below): what setup does, the installation's folders, updating, repairing and
   uninstalling.
 
@@ -121,6 +123,8 @@ Reference and related pages:
   the snapshot seal, the CA in the game's prefix) and how each change is checked and undone.
 - [Testing HellForge on Linux](linux-testing.md): for Linux testers; what is still untested, the sandbox probe and what
   to report.
+- [How HellForge runs on macOS](macos-engine.md): how the Windows parts start on Obelisk's Linux engine, how the
+  wrapper sets up the helpers, the network block and Steam, and what is still unknown.
 - [Several installations on one PC](multi-instance.md): for testing co-op without a second PC; a test mode that runs
   two games under one Steam account.
 - [Stratagem selection categories](stratagem-categories.md): the research behind SDK 8's selection headings.

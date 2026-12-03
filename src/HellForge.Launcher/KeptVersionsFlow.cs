@@ -55,6 +55,7 @@ public partial class MainWindow
         ShowOlderVersionLimits();
     }
 
+    // Windows only: Linux and macOS installations keep no older versions to switch to.
     static bool CanSwitchVersions => OperatingSystem.IsWindows() && !LinuxNetworkBlock.UnderWine;
 
     // A kept version is the app without its Linux build plus a copy of the version's data: about 0.6 GB.

@@ -35,11 +35,11 @@ public partial class MainWindow
     ];
 
     // The ways this setup can offer: under Wine, inside HellForge's network namespace, only the Steam app can reach Steam.
-    // On Linux SteamCMD needs a terminal window to ask for the password in, and a folder outside Steam's libraries
-    // whose path a terminal passes on as it is (Konsole fills in a $NAME in its arguments).
+    // On Linux and macOS SteamCMD needs a terminal window (Terminal.app on a Mac) to ask for the password in, and a
+    // folder outside Steam's libraries whose path a terminal passes on as it is (Konsole fills in a $NAME in its arguments).
     IReadOnlyList<DownloadChoice> OfferedChoices => DownloadChoices.Offered(reachesSteam: !LinuxNetworkBlock.Requested,
-        steamCmd: !OperatingSystem.IsLinux() || (linuxTerminal ??= LinuxTerminal.Find()) != null && paths.InstallRoot is { } root &&
-            !root.Contains('$') && !SteamCmd.InSteamapps(Path.Combine(root, "tools", "steamcmd")), downpatchFile: downpatchGame != null);
+        steamCmd: !(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) ||
+            (linuxTerminal ??= LinuxTerminal.Find()) != null && paths.InstallRoot is { } root && !root.Contains('$') && !SteamCmd.InSteamapps(Path.Combine(root, "tools", "steamcmd")), downpatchFile: downpatchGame != null);
     LinuxTerminal? linuxTerminal;
 
     void WireSignIn()
@@ -174,8 +174,8 @@ public partial class MainWindow
             var watch = WatchDepots(steamCmd.Folder, watching.Token);
             try
             {
-                // Windows gives a console program a window of its own; on Linux a terminal program has to.
-                var terminal = OperatingSystem.IsLinux()
+                // Windows gives a console program a window of its own; on Linux and macOS a terminal program has to.
+                var terminal = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
                     ? linuxTerminal ?? throw new SteamCmdException("no terminal window program was found to run it in.") : null;
                 using var process = terminal != null ? steamCmd.StartInTerminal(SteamCmd.Arguments(account, build), terminal)
                     : steamCmd.Start(SteamCmd.Arguments(account, build), visible: true);

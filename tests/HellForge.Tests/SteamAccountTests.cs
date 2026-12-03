@@ -147,7 +147,7 @@ static class SteamAccountTests
             check(modsPage.Contains("SteamAccount.Current()", StringComparison.Ordinal) &&
                   !modsPage.Contains("SteamAccount.Current(new InstallLayout", StringComparison.Ordinal),
                 "The Mods page starts a probe instead of using only a fresh account cache.");
-            check(modsPage.Contains("OperatingSystem.IsLinux() && account == null", StringComparison.Ordinal) &&
+            check(modsPage.Contains("(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && account == null", StringComparison.Ordinal) &&
                   modsPage.Contains("Premium items are checked against the signed-in Steam account when the session starts.", StringComparison.Ordinal),
                 "The Mods page shows premium content as locked when Linux has no fresh account.");
         });

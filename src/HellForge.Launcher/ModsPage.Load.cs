@@ -153,11 +153,11 @@ public partial class MainWindow
             File.Exists(Path.Combine(f, ModCatalog.ManifestName)) && Directory.Exists(Path.Combine(f, "src")));
 
     // What of the mods' premium lists the selected profile's synced account owns (HellForge.Core PremiumContent). On Linux
-    // no fresh account is not "locked": the session's ownership check may supply one, so the page says it will check then.
+    // and macOS no fresh account is not "locked": the session's ownership check may supply one, so the page says it will check then.
     static (PremiumContent? Ownership, bool AtSession) PremiumOwnership(ModsPageRequest request)
     {
         var account = SteamAccount.Current();
-        var atSession = OperatingSystem.IsLinux() && account == null;
+        var atSession = (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && account == null;
         var ownership = File.Exists(request.ProgressionFile) && request.InstallRoot != null
             ? PremiumContent.ForSnapshot(request.ProgressionFile, InventorySync.SnapshotDirectory(request.InstallRoot, request.Profile), account)
             : PremiumContent.Nothing;

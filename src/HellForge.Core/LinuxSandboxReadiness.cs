@@ -68,6 +68,7 @@ public static class LinuxSandboxReadiness
     // resolves the selected Proton and Steam folder with the same C# resolver.
     public static LinuxSandboxSelfTestMode ExpectedMode(InstallLayout install)
     {
+        if (OperatingSystem.IsMacOS()) return HostMode();
         var mode = Environment.GetEnvironmentVariable("HELLFORGE_STEAM_RUNTIME_MODE");
         if (mode == "host") return HostMode();
         if (mode == "container")
@@ -185,9 +186,12 @@ public static class LinuxSandboxReadiness
 
     // Null when the self-test passed for this build, kernel, mode and runtime; otherwise the sentence Settings > Sandbox
     // and a refused session show. The launcher and the session runner both use this.
-    public static string? Problem(InstallLayout install) => Problem(Read(install), ExpectedMode(install));
+    public static string? Problem(InstallLayout install) => MacProblem ?? Problem(Read(install), ExpectedMode(install));
 
-    public static string? Problem(InstallLayout install, LinuxSandboxSelfTestMode expected) => Problem(Read(install), expected);
+    public static string? Problem(InstallLayout install, LinuxSandboxSelfTestMode expected) => MacProblem ?? Problem(Read(install), expected);
+
+    // The sandbox is Linux's (overlayfs, namespaces); macOS reports it unavailable instead of failing a self-test.
+    static string? MacProblem => OperatingSystem.IsMacOS() ? "the sandbox is not available on macOS in this version" : null;
 
     // SteamRuntime.Identity is "<folder>|<VERSIONS.txt SHA-256>", or "<folder>|no-hash" when the file could not be read.
     static bool RuntimeUnidentified(string? identity) => string.IsNullOrWhiteSpace(identity) ||
@@ -214,6 +218,7 @@ public static class LinuxSandboxReadiness
 
     public static string ProgramProblem(InstallLayout install)
     {
+        if (MacProblem is { } mac) return mac;
         var sandbox = Path.Combine(install.App, "linux", "hf-sandbox");
         if (!File.Exists(sandbox)) return "the Linux sandbox program is missing (" + sandbox + ")";
         if (!OperatingSystem.IsLinux()) return "the Linux sandbox needs Linux";

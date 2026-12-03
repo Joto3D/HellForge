@@ -6,8 +6,8 @@ namespace HellForge.Core;
 
 // The Steam account the local Steam client is signed in to, as a SteamID64: the client keeps its 32-bit account id in
 // HKCU\Software\Valve\Steam\ActiveProcess "ActiveUser" (0 while signed out). Null when Steam is signed out or not running.
-// The Linux client keeps no file with the signed-in account, so native Linux asks the probe Steam itself uses and keeps
-// its private answer for a few minutes. A Windows program under Wine gets the native side's answer from the environment.
+// The Linux client keeps no file with the signed-in account, so native Linux (and macOS, through Obelisk's Steam host)
+// asks the probe Steam itself uses and keeps its private answer for a few minutes. A Windows program under Wine gets the native side's answer from the environment.
 public static class SteamAccount
 {
     const ulong IndividualAccounts = 76561197960265728;
@@ -34,7 +34,7 @@ public static class SteamAccount
         if (OperatingSystem.IsWindows())
             return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", null) is int id && id != 0
                 ? FromAccountId(unchecked((uint)id)) : null;
-        if (!OperatingSystem.IsLinux()) return null;
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return null;
         lock (ProbeGate)
             return Fresh(lastProbe, DateTime.UtcNow) ? FromAccountId(lastProbe!.AccountId) : null;
     }
@@ -46,8 +46,8 @@ public static class SteamAccount
     public static ulong? Current(InstallLayout install)
     {
         if (Current() is { } cached) return cached;
-        if (!OperatingSystem.IsLinux() || LinuxNetworkBlock.UnderWine) return null;
-        try { ProbeLinux(install); }
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) || LinuxNetworkBlock.UnderWine) return null;
+        try { if (OperatingSystem.IsMacOS()) ProbeMac(install); else ProbeLinux(install); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception)
         {
             throw new InvalidOperationException("The Steam account probe failed: " + error.Message, error);
@@ -131,6 +131,41 @@ public static class SteamAccount
             if (Current() != null) return;
             var wrapperLog = Path.Combine(install.Logs, "linux-session-wrapper.log");
             if (ProbeFailure(ReadText(evidence), SteamOwnershipCheck.ReadLinuxWrapperProblem(wrapperLog, started), exit, wrapperLog) is { } failure)
+                throw new InvalidOperationException(failure);
+        }
+        finally
+        {
+            try { File.Delete(evidence); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    // The macOS probe through app/macos/hellforge-macos.sh, with the same account handoff and timeout as Linux.
+    static void ProbeMac(InstallLayout install)
+    {
+        var wrapper = Path.Combine(install.Root, MacPlatform.WrapperRelativePath);
+        var probe = Path.Combine(install.App, "steamprobe", "HellForge.SteamProbe.exe");
+        var steamApi = Path.Combine(install.Game, "bin", "steam_api64.dll");
+        if (!File.Exists(wrapper) || !File.Exists(probe))
+            throw new InvalidOperationException("The Steam account probe is missing: reinstall HellForge.");
+        if (!File.Exists(steamApi))
+            throw new InvalidOperationException("The Steam account probe needs the copied game's steam_api64.dll: finish setup first.");
+        if (MacPlatform.VoileRoot() == null) throw new InvalidOperationException(MacPlatform.UnsupportedReason);
+        var folder = Directory.CreateDirectory(Path.Combine(install.Temp, "steam-account")).FullName;
+        var run = Guid.NewGuid().ToString("N");
+        var evidence = Path.Combine(folder, run + ".evidence.json");
+        var account = Path.Combine(folder, run + ".account.json");
+        var request = new SteamOwnershipCheck.MacProbeRequest(wrapper, install.Root, WinePath.PrefixFromInstallRoot(install.Root), probe,
+            steamApi, Path.Combine(install.Temp, "ownership"), evidence, SteamOwnershipCheck.LinuxProbeTimeout, account);
+        var started = DateTime.UtcNow;
+        try
+        {
+            int exit;
+            try { exit = SteamOwnershipCheck.RunProbeThroughMacWrapper(request); }
+            catch (InvalidDataException error) { throw new InvalidOperationException(error.Message, error); }
+            if (Current() != null) return;
+            var wrapperLog = Path.Combine(install.Logs, "wrapper-macos.log");
+            if (ProbeFailure(ReadText(evidence), SteamOwnershipCheck.ReadMacWrapperProblem(wrapperLog, started), exit, wrapperLog) is { } failure)
                 throw new InvalidOperationException(failure);
         }
         finally

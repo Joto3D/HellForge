@@ -46,6 +46,7 @@ try
             mod-hash --mod <mod folder or .zip>
             mod-tools --install <installation or source folder> [--ide yes]
             steam-bridge host | inner | check [socket]
+            steam-host signin | check | run -- <program> [arguments...]    (macOS)
 
             For launchers of their own (docs/external-launchers.md); --install defaults to the installation this is in:
             play [--install <folder>] [--profile <name>] [--war hellforge | live | frozen | open | custom] [--war-server <url>] [--local-playfab yes | no]
@@ -156,6 +157,13 @@ try
     }
     // Before the --option parser: host and inner take a subcommand, not options.
     if (args[0] == "steam-bridge") return SteamBridgeCommand.Run(args);
+    if (args[0] == "steam-host")
+    {
+        if (OperatingSystem.IsMacOS()) return MacSteamHostCommand.Run(args);
+        Console.Error.WriteLine("HellForge: steam-host runs on macOS only.");
+        return 1;
+    }
+    if (OperatingSystem.IsMacOS()) MacSteamHostCommand.UseSavedSignIn();
     if (SandboxCommands.TryRun(args, out var sandboxExit)) return sandboxExit;
     var allowed = args[0] switch
     {
@@ -717,7 +725,7 @@ try
             var sdk = ModSdk.Find(Required("--install")) ?? throw new IOException("The mod SDK was not found there.");
             var ide = options.GetValueOrDefault("--ide") is { } flag ? flag == "yes" ? true : flag == "no" ? false : throw new ArgumentException("--ide is yes or no.") : false;
             ModKit.InstallToolsAsync(sdk, ide, Console.Error.WriteLine).GetAwaiter().GetResult();
-            result = new { tools = sdk.Tools, zig = OperatingSystem.IsLinux() ? sdk.NativeZig : sdk.Zig, ide };
+            result = new { tools = sdk.Tools, zig = ModKit.NativeHost ? sdk.NativeZig : sdk.Zig, ide };
             break;
         }
         case "editor-data":

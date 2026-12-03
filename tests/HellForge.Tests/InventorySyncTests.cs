@@ -35,6 +35,7 @@ static class InventorySyncTests
             var install = Path.Combine(root, "sync-proxy");
             check(InventorySync.FindCaptureProxy(null) == null, "Found a capture without an installation.");
             check(InventorySync.FindCaptureProxy(install) == null, "Found a capture that is not there.");
+            if (OperatingSystem.IsMacOS()) { check(InventorySync.FindCaptureProxy(install) == null, "macOS has no capture."); return; }
             var nativeLinux = OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine;
             var proxy = nativeLinux
                 ? Path.Combine(install, "app", "capture-linux", InventorySync.LinuxProxyExe)

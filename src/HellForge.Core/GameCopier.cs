@@ -78,7 +78,7 @@ public static class GameCopier
             var located = source.Locate(file);
             var from = LocalInstall.NoLinks(located, source.RootOf(located));
             var to = Path.Combine(destination, file.Path);
-            if (OperatingSystem.IsLinux()) to = LocalInstall.NoLinks(to, destination);
+            if (LocalInstall.ResolvesParentLinks) to = LocalInstall.NoLinks(to, destination);
             if (Matches(to, file))
             {
                 done += file.Size;

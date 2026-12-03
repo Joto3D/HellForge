@@ -20,6 +20,7 @@ public sealed class SteamCmd(string folder)
     // Valve's own downloads (developer.valvesoftware.com/wiki/SteamCMD).
     public static readonly Uri WindowsArchive = new("https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip");
     public static readonly Uri LinuxArchive = new("https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz");
+    public static readonly Uri MacArchive = new("https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz");
 
     public string Folder { get; } = InSteamapps(folder)
         ? throw new ArgumentException("SteamCMD's folder must be outside Steam's steamapps folders.")
@@ -63,8 +64,9 @@ public sealed class SteamCmd(string folder)
         {
             Directory.CreateDirectory(Folder);
             var windows = OperatingSystem.IsWindows();
-            var archive = Path.Combine(Folder, windows ? "steamcmd.zip" : "steamcmd_linux.tar.gz");
-            await using (var source = await http.GetStreamAsync(windows ? WindowsArchive : LinuxArchive, cancellation))
+            var mac = OperatingSystem.IsMacOS();
+            var archive = Path.Combine(Folder, windows ? "steamcmd.zip" : mac ? "steamcmd_osx.tar.gz" : "steamcmd_linux.tar.gz");
+            await using (var source = await http.GetStreamAsync(windows ? WindowsArchive : mac ? MacArchive : LinuxArchive, cancellation))
             await using (var file = File.Create(archive)) await source.CopyToAsync(file, cancellation);
             if (windows) ZipFile.ExtractToDirectory(archive, Folder, overwriteFiles: true);
             else
@@ -128,8 +130,18 @@ public sealed class SteamCmd(string folder)
         File.Delete(TerminalExit);
         File.Delete(TerminalPid);
         var start = new ProcessStartInfo(terminal.Program) { UseShellExecute = false, WorkingDirectory = Folder };
-        string[] script = ["/bin/bash", "-c", TerminalScript(), TerminalName];
-        foreach (var argument in terminal.Before.Concat(script).Concat(arguments)) start.ArgumentList.Add(argument);
+        if (terminal.MacApp && !OperatingSystem.IsWindows())
+        {
+            // Terminal.app runs a script file and cannot be given arguments, so they are set in the file itself.
+            var file = Path.Combine(Folder, TerminalName + ".command");
+            LinuxTerminal.WriteMacScript(file, "#!/bin/bash\nset -- " + string.Join(' ', arguments.Select(Quote)) + "\n" + TerminalScript() + "\n");
+            foreach (var argument in terminal.Before.Append(file)) start.ArgumentList.Add(argument);
+        }
+        else
+        {
+            string[] script = ["/bin/bash", "-c", TerminalScript(), TerminalName];
+            foreach (var argument in terminal.Before.Concat(script).Concat(arguments)) start.ArgumentList.Add(argument);
+        }
         try { return Process.Start(start) ?? throw new SteamCmdException("the terminal window for SteamCMD did not start."); }
         catch (Win32Exception error) { throw new SteamCmdException($"the terminal window for SteamCMD did not start: {error.Message}"); }
     }
@@ -156,10 +168,23 @@ public sealed class SteamCmd(string folder)
         try
         {
             if (!File.Exists(TerminalPid) || !int.TryParse(File.ReadAllText(TerminalPid).Trim(), out var pid)) return null;
-            var commandLine = File.ReadAllText($"/proc/{pid}/cmdline").Split('\0');
-            return commandLine.Contains(TerminalName) ? Process.GetProcessById(pid) : null;
+            // macOS has no /proc: ps gives the command line, which holds the script's file name.
+            var commandLine = OperatingSystem.IsMacOS() ? MacCommandLine(pid).Split(' ') : File.ReadAllText($"/proc/{pid}/cmdline").Split('\0');
+            return commandLine.Any(part => OperatingSystem.IsMacOS() ? part.Contains(TerminalName, StringComparison.Ordinal) : part == TerminalName)
+                ? Process.GetProcessById(pid) : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
+    static string MacCommandLine(int pid)
+    {
+        var start = new ProcessStartInfo("/bin/ps", ["-p", pid.ToString(System.Globalization.CultureInfo.InvariantCulture), "-o", "command="])
+        { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        using var ps = Process.Start(start);
+        if (ps == null) return "";
+        var output = ps.StandardOutput.ReadToEnd();
+        ps.WaitForExit();
+        return output.Trim();
     }
 
     // Waits for the SteamCMD that StartInTerminal started and returns its exit code, or -1 when there is none to wait
@@ -241,7 +266,7 @@ public sealed class SteamCmd(string folder)
     }
 
     // What SteamCMD remembers of a sign-in: its config folder (config.vdf keeps the sign-in token, loginusers.vdf the
-    // account), userdata, its logs (they name the account), Steam Guard's sentry files (ssfn*) and, on Linux, its HOME.
+    // account), userdata, its logs (they name the account), Steam Guard's sentry files (ssfn*) and, on Linux and macOS, its HOME.
     static readonly string[] Remembered = ["config", "userdata", "logs", "home"];
 
     // Removes what SteamCMD remembers of the sign-in; SteamCMD itself and what it downloaded stay, for another try.
@@ -249,8 +274,31 @@ public sealed class SteamCmd(string folder)
     {
         if (!Directory.Exists(Folder)) return;
         foreach (var remembered in Remembered.Select(name => Path.Combine(Folder, name)).Where(Directory.Exists))
-            Directory.Delete(remembered, recursive: true);
+        {
+            // On a Mac the download is under HOME too: only its steamapps folder stays.
+            if (OperatingSystem.IsMacOS() && remembered == Home) ForgetMacHome();
+            else Directory.Delete(remembered, recursive: true);
+        }
         foreach (var sentry in Directory.EnumerateFiles(Folder, "ssfn*")) File.Delete(sentry);
+    }
+
+    // HOME without the Steam folder's steamapps: every other file and folder in it is what SteamCMD remembered.
+    void ForgetMacHome()
+    {
+        var keep = Path.Combine(Home, "Library", "Application Support", "Steam", "steamapps");
+        static bool Holds(string folder, string path) => path == folder || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        void Clean(string folder)
+        {
+            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+            {
+                if (entry.FullName == keep) continue;
+                if (entry is not DirectoryInfo directory) entry.Delete();
+                else if (Holds(directory.FullName, keep)) Clean(directory.FullName);
+                else directory.Delete(recursive: true);
+            }
+        }
+        Clean(Home);
+        if (!Directory.EnumerateFileSystemEntries(Home).Any()) Directory.Delete(Home);
     }
 
     // Deletes SteamCMD with everything in its folder (after the build was moved out of it).

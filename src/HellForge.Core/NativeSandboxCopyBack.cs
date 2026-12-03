@@ -10,7 +10,7 @@ public static class NativeSandboxCopyBack
 
     public static SandboxCopyBackReceipt Run(InstallLayout install, string run, string profile)
     {
-        if (!OperatingSystem.IsLinux()) throw new InvalidDataException("The Linux sandbox copy-back needs native Linux.");
+        if (!OperatingSystem.IsLinux()) throw new InvalidDataException("The sandbox copy-back needs native Linux; the sandbox is not available on macOS.");
         if (string.IsNullOrWhiteSpace(profile) || !GameSettings.ProfileName().IsMatch(profile))
             throw new InvalidDataException("The sandbox copy-back has no valid profile name.");
         if (string.IsNullOrWhiteSpace(run)) throw new InvalidDataException("The sandbox copy-back has no run folder.");

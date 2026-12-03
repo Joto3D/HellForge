@@ -25,9 +25,9 @@ public partial class MainWindow
                 return;
             }
             SetStatus("Stopping: closing the game...", Phase.Busy);
-            // Linux only: there a session stuck before or after Observe has nothing else to end it (H.6). Windows keeps
+            // Linux and macOS: a session stuck before or after Observe has nothing else to end it (H.6). Windows keeps
             // its own STOP and cleanup, including the sandbox's teardown, unchanged.
-            if (OperatingSystem.IsLinux()) _ = EscalateStopAsync(attempt);
+            if (SessionRunner.StopEscalates) _ = EscalateStopAsync(attempt);
         }
         else
         {
@@ -75,6 +75,10 @@ public partial class MainWindow
                 ? "Sandboxed (Settings > Sandbox): the game runs in its own Wine prefix and a read-only filesystem view."
                 : "Sandboxed (Settings > Sandbox): the game runs at low integrity, with Steam through the Steam broker.", LauncherLine);
         }
+        else if (MacPlatform.IsMacHost)
+        {
+            Append("This session is not sandboxed (the sandbox is not available on macOS). The game, its mods and anything they run can write your files.", Orange);
+        }
         else if (OperatingSystem.IsLinux())
         {
             var why = SessionRunner.LinuxSandboxProgramProblem(paths) ??
@@ -86,6 +90,7 @@ public partial class MainWindow
 
     bool ShowLeftoverProcesses()
     {
+        // macOS: LinuxInstallProcesses reads /proc, so no leftover card; STOP's tree kill ends the wrapper's processes.
         if (!OperatingSystem.IsLinux() || paths.InstallRoot == null || runner.IsRunning)
         {
             LeftoverProcessesCard.IsVisible = false;

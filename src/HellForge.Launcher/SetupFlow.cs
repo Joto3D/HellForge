@@ -50,7 +50,7 @@ public partial class MainWindow
             var dot = new Border { Classes = { "dot" }, Background = Pending, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 5, 14, 0) };
             var title = new TextBlock
             {
-                Text = OperatingSystem.IsLinux() && name == SetupStepNames[(int)SetupStep.Find]
+                Text = (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && name == SetupStepNames[(int)SetupStep.Find]
                     ? "Find supported game files" : name,
                 FontWeight = FontWeight.SemiBold
             };
@@ -86,6 +86,7 @@ public partial class MainWindow
             InitializeLinuxSetup(install);
             return;
         }
+        if (OperatingSystem.IsMacOS()) { InitializeMacSetup(install); return; }
         ImportBox.IsVisible = Directory.Exists(Path.Combine(EarlierGameData, "profiles")) || File.Exists(Path.Combine(EarlierGameData, "user_settings.config"));
         InstallCard.IsVisible = true;
         InstallText.Text = $"{Privacy.Scrub(install.Root)}  ·  HELLDIVERS 2 build {SupportedBuild.Current.BuildId}";
@@ -118,6 +119,7 @@ public partial class MainWindow
             ProtonChoiceHint.Text = "Looking for installed Proton versions...";
             SetupStartButton.IsEnabled = false;
         }
+        if (OperatingSystem.IsMacOS() && paths.InstallRoot != null) ShowMacRuntime();
         foreach (var page in new Control[] { PlayPage, ProfilePage, ModsPage, ConsolePage, SettingsPage }) page.IsVisible = false;
         SetupPage.IsVisible = true;
         // A first setup has nowhere to go back to; a repair can be left.
@@ -163,7 +165,7 @@ public partial class MainWindow
     async Task RunSetup()
     {
         if (setupRunning || runner.IsRunning || paths.InstallRoot == null ||
-            !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux())) return;
+            !SetupSupported) return;
         setupRunning = true;
         SetupStartButton.IsEnabled = false;
         SetupBackButton.IsVisible = false;
@@ -172,13 +174,7 @@ public partial class MainWindow
         var step = SetupStep.Find;
         try
         {
-            if (OperatingSystem.IsLinux())
-            {
-                if (proton == null) throw new SetupStopped("Choose an installed Proton version before continuing setup.");
-                SteamLocator.SaveProtonSelection(install, proton.ScriptPath);
-                await RunLinuxSetup(install, proton.ScriptPath, currentStep => step = currentStep);
-                return;
-            }
+            if (await RunNativeSetup(install, proton, currentStep => step = currentStep)) return;
             var found = await FindGameStep(install);
             // When downloading from Steam, that comes first, so the supported build's steam_api64.dll is there for the
             // ownership check (the newer build's DLL may not work with the probe).
@@ -886,7 +882,9 @@ public partial class MainWindow
     {
         try
         {
-            var process = Process.Start(OperatingSystem.IsLinux()
+            var process = Process.Start(OperatingSystem.IsMacOS()
+                ? new ProcessStartInfo("open", "steam://open/console") { UseShellExecute = false }
+                : OperatingSystem.IsLinux()
                 ? new ProcessStartInfo("xdg-open", "steam://open/console") { UseShellExecute = false }
                 : new ProcessStartInfo("steam://open/console") { UseShellExecute = true });
             if (process == null) throw new InvalidOperationException("No process was started.");
@@ -976,6 +974,7 @@ public partial class MainWindow
             await UninstallLinux(install, UninstallPrefixBox.IsChecked == true, UninstallSteamBox.IsChecked == true);
             return;
         }
+        if (OperatingSystem.IsMacOS()) { UninstallMac(install); return; }
         // Under Wine, Windows PowerShell is a stub that does nothing.
         if (LinuxNetworkBlock.UnderWine) { UninstallText.Text = "On Linux, use the native launcher to uninstall HellForge."; return; }
         var running = Process.GetProcesses().Where(p => p.Id != Environment.ProcessId && IsFrom(p, install.Root)).Select(p => p.ProcessName).Distinct().ToList();

@@ -12,9 +12,11 @@ static class KeptVersionsTests
             Directory.CreateDirectory(Path.Combine(folder, "launcher"));
             Directory.CreateDirectory(Path.Combine(folder, "cli"));
             Directory.CreateDirectory(Path.Combine(folder, "launcher-linux"));
+            Directory.CreateDirectory(Path.Combine(folder, "launcher-macos"));
             File.WriteAllText(Path.Combine(folder, "launcher", "HellForge.Launcher.exe"), "launcher " + commit);
             File.WriteAllText(Path.Combine(folder, "cli", "HellForge.Cli.exe"), "cli " + commit);
             File.WriteAllText(Path.Combine(folder, "launcher-linux", "HellForge.Launcher"), "linux " + commit);
+            File.WriteAllText(Path.Combine(folder, "launcher-macos", "HellForge.Launcher"), "macos " + commit);
             File.WriteAllText(Path.Combine(folder, "app-build.json"),
                 $$"""{ "builtUtc": "2026-11-22T{{hour:00}}:00:00Z", "version": "{{version}}", "commit": "{{commit}}" }""");
             File.WriteAllText(Path.Combine(folder, "engine.json"), $$"""{ "version": "0.1.53", "build": "{{build}}" }""");

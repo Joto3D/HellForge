@@ -14,7 +14,9 @@ public partial class MainWindow
     {
         var steamBridge = SessionRunner.HasSteamBridge(paths);
         var linux = OperatingSystem.IsLinux();
-        SandboxUnavailable.IsVisible = !linux && !steamBridge;
+        var mac = MacPlatform.IsMacHost;
+        SandboxUnavailable.IsVisible = mac || (!linux && !steamBridge);
+        if (mac) SandboxUnavailable.Text = "The sandbox is not available on macOS yet; sessions run unsandboxed.";
         SandboxLinuxNote.IsVisible = linux;
         SandboxBox.IsCheckedChanged += (_, _) =>
         {

@@ -16,7 +16,7 @@ public sealed class ModsHold : IDisposable
 
     public int Held => locks.Count;
 
-    ModsHold(string modsFolder) => root = OperatingSystem.IsLinux()
+    ModsHold(string modsFolder) => root = LocalInstall.ResolvesParentLinks
         ? LocalInstall.NoLinks(modsFolder, modsFolder)
         : Path.GetFullPath(modsFolder);
 

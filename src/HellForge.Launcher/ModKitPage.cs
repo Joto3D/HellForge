@@ -41,7 +41,9 @@ public partial class MainWindow
             var panel = new StackPanel { Spacing = 4 };
             panel.Children.Add(new TextBlock { Text = "MOD TOOLS", Classes = { "h2" }, Margin = new(0) });
             panel.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "muted" },
-                Text = OperatingSystem.IsLinux()
+                Text = OperatingSystem.IsMacOS()
+                    ? "Code mods are compiled by the pinned native macOS Zig, which HellForge fetches once into the installation's tools folder (about 55 MB from ziglang.org, pinned and checksummed; nothing is installed system-wide)."
+                    : OperatingSystem.IsLinux()
                     ? "Code mods are compiled by the pinned native Linux Zig, which HellForge fetches once into the installation's tools folder (about 55 MB from ziglang.org, pinned and checksummed; nothing is installed system-wide)."
                     : "Code mods are compiled by Zig, which HellForge fetches once into the installation's tools folder (about 90 MB from ziglang.org, pinned and checksummed; nothing is installed system-wide). CMake and Ninja come too, for IDEs." });
             if (modKitStatus.Length > 0) panel.Children.Add(new TextBlock { Text = modKitStatus, FontSize = 12, Foreground = Light });

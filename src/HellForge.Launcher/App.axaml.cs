@@ -11,17 +11,30 @@ public partial class App : Application
 {
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
+    // The game's Steam client on macOS signs in with HellForge's own QR sign-in (MacSteamHost), and stops with the launcher.
+    static void UseMacSteamSignIn(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        HellForge.Core.MacSteamHost.LoginSource = () => HellForge.SteamDownload.SteamLogins.Default.Read()
+            .FirstOrDefault(l => l.Own) is { } own ? (own.AccountName, own.RefreshToken) : null;
+        desktop.Exit += (_, _) => HellForge.Core.MacSteamHost.StopShared();
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            if (OperatingSystem.IsMacOS()) UseMacSteamSignIn(desktop);
             var paths = LauncherPaths.Find(out var problem);
             var installerPayload = OperatingSystem.IsLinux()
                 ? Environment.GetEnvironmentVariable("HELLFORGE_INSTALLER_PAYLOAD") ??
                     HellForge.Core.LinuxAppInstaller.FindPackage(AppContext.BaseDirectory)
                 : null;
+            // A macOS package outside a prefix is installed first; the installed launcher is found by LauncherPaths.
+            var macPackage = OperatingSystem.IsMacOS() && paths == null ? HellForge.Core.MacAppInstaller.PackageRoot(AppContext.BaseDirectory) : null;
             if (OperatingSystem.IsLinux() && installerPayload != null)
                 desktop.MainWindow = new LinuxInstallerWindow(installerPayload);
+            else if (macPackage != null)
+                desktop.MainWindow = new MacInstallerWindow(macPackage);
             else if (paths != null)
                 desktop.MainWindow = new MainWindow(paths);
             else

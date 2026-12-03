@@ -154,7 +154,7 @@ public static class ModBuilds
                 if (sdk == null) throw new InvalidDataException("the mod SDK is missing from this installation (app/sdk); reinstall HellForge.");
                 // Linux builds natively before the session (hellforge-linux.sh), and a Wine session uses that record: it
                 // never installs or starts zig.exe. Windows keeps installing the pinned tools on first need.
-                if (!OperatingSystem.IsLinux() && !ModKit.NativeBuildOnly)
+                if (!ModKit.NativeHost && !ModKit.NativeBuildOnly)
                     InstallTools(sdk, options?.InstallTools ?? true, new("tools", done, total, mod.Name), log, progress);
                 ready.Add(mod with { BuiltDll = Ensure(install, sdk, mod, buildId, log, options) });
             }
@@ -283,12 +283,12 @@ public static class ModBuilds
         $"did not compile, because the mod tools (Zig) are damaged, not the mod: {why}. An antivirus that removes files from the HellForge " +
         "folder does this: exclude the folder, then start the session again.\n" + Trim(compilerOutput);
 
-    // The pinned tool this host compiles with (tools/zig/zig.exe, or tools/zig-linux/zig), or null for a Zig HellForge did
-    // not unpack (ZIG or PATH on Linux), which it neither checks nor repairs.
+    // The pinned tool this host compiles with (tools/zig/zig.exe, tools/zig-linux/zig or tools/zig-macos/zig), or null for
+    // a Zig HellForge did not unpack (ZIG or PATH on Linux or macOS), which it neither checks nor repairs.
     static ModTool? PinnedCompiler(ModSdk sdk)
     {
         string compiler;
-        try { compiler = Path.GetFullPath(ModKit.Compiler(sdk, OperatingSystem.IsLinux(), ModKit.NativeBuildOnly)); }
+        try { compiler = Path.GetFullPath(ModKit.Compiler(sdk, ModKit.NativeHost, ModKit.NativeBuildOnly)); }
         catch (IOException) { return null; }
         return ModKit.ToolsForThisPlatform(sdk).FirstOrDefault(t => Path.GetFullPath(ModKit.ToolPath(sdk, t)) == compiler);
     }
@@ -301,10 +301,10 @@ public static class ModBuilds
         return string.Join("\n", lines);
     }
 
-    // A native Linux build says which host and compiler made it; a Windows build keeps the record it had.
+    // A native Linux or macOS build says which host and compiler made it; a Windows build keeps the record it had.
     static ModBuildRecord NewRecord(string key, string sourceHash, string dll, string? sha256, string? error, ModSdk sdk)
     {
-        var host = OperatingSystem.IsLinux() ? ModKit.HostPlatform : null;
+        var host = ModKit.NativeHost ? ModKit.HostPlatform : null;
         return new(key, sourceHash, dll, sha256, error, DateTime.UtcNow, host == null ? null : ModKit.CompilerIdentity(sdk), host);
     }
 

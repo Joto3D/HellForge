@@ -27,6 +27,10 @@ public static class NetworkBlockProbe
     // while the game runs (PlaySession.CheckOfflineBlock).
     static readonly int[] NoRoute = [10050, 10051, 10065];
 
+    // The in-process probe (Wine on Linux or macOS, PlaySession.NetworkProbeInProcess): the backend answered and the
+    // documentation address was refused by the block itself; a timeout (-1) or any other code does not count.
+    public static bool InProcessPasses(bool loopbackHttp, int externalIpv4TcpError) => loopbackHttp && externalIpv4TcpError == Refused;
+
     // Null when the report shows the block holding; else what is wrong, in players' words.
     public static string? Problem(JsonNode? report, bool narrowed)
     {

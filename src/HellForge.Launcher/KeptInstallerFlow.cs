@@ -21,7 +21,8 @@ public partial class MainWindow
         ShowKeptInstaller(KeptInstaller.Find(install));
     }
 
-    static string SetupName => OperatingSystem.IsLinux() ? "the HellForge Linux installer" : "HellForge-Setup";
+    static string SetupName => OperatingSystem.IsLinux() ? "the HellForge Linux installer"
+        : OperatingSystem.IsMacOS() ? "the HellForge macOS installer" : "HellForge-Setup";
 
     void ShowKeptInstaller(KeptInstallerState state)
     {

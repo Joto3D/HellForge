@@ -610,13 +610,13 @@ public static partial class LinuxCapture
 
     public static void RestrictPrivateDirectory(string path)
     {
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     public static void RestrictPrivateFile(string path)
     {
-        if (OperatingSystem.IsLinux() && File.Exists(path))
+        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && File.Exists(path))
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 

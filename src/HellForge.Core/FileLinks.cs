@@ -35,7 +35,7 @@ public static class FileLinks
         try
         {
             if (OperatingSystem.IsWindows()) return WindowsId(first) is { } a && WindowsId(second) is { } b ? a == b : null;
-            if (OperatingSystem.IsLinux()) return UnixId(first) is { } a && UnixId(second) is { } b ? a == b : null;
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) return UnixId(first) is { } a && UnixId(second) is { } b ? a == b : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException) { }
         return null;
@@ -53,6 +53,8 @@ public static class FileLinks
     {
         var buffer = new byte[256];
         if (stat(Path.GetFullPath(path), buffer) != 0) return null;
+        // macOS's st_dev is 32 bits, followed by the mode and link count; st_ino is still at 8.
+        if (OperatingSystem.IsMacOS()) return (BitConverter.ToUInt32(buffer, 0), BitConverter.ToUInt64(buffer, 8));
         return (BitConverter.ToUInt64(buffer, 0), BitConverter.ToUInt64(buffer, 8));
     }
 

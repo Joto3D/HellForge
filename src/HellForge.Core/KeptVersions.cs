@@ -60,7 +60,8 @@ public static partial class KeptVersions
     // The user data each version reads in its own format, relative to the installation ('/').
     public static readonly string[] DataEntries = ["launcher-settings.json", "profiles", "account-snapshot", "catalogue", "mods/hellforge-mods.json"];
     // A Windows installation never runs these; a kept copy goes without them (about half the app).
-    static readonly string[] LinuxFolders = ["launcher-linux", "cli-linux", "backend-linux", "capture-linux"];
+    static readonly string[] LinuxFolders = ["launcher-linux", "cli-linux", "backend-linux", "capture-linux",
+        "launcher-macos", "cli-macos", "capture-macos"];
 
     [GeneratedRegex("[^0-9A-Za-z._-]")]
     private static partial Regex Unsafe();
@@ -445,7 +446,8 @@ public static partial class KeptVersions
     {
         if (!Directory.Exists(install.App)) return "This installation has no app folder.";
         if (Identify(install.App).Name == target.Name) return target.Text + " is the version installed now.";
-        var launcher = OperatingSystem.IsWindows() ? Path.Combine("launcher", "HellForge.Launcher.exe") : Path.Combine("launcher-linux", "HellForge.Launcher");
+        var launcher = OperatingSystem.IsWindows() ? Path.Combine("launcher", "HellForge.Launcher.exe")
+            : Path.Combine(OperatingSystem.IsMacOS() ? "launcher-macos" : "launcher-linux", "HellForge.Launcher");
         if (!File.Exists(Path.Combine(target.App, launcher))) return target.Text + " is not complete (its launcher is missing).";
         if (Directory.Exists(Path.Combine(Root(install), Identify(install.App).Name))) return "A kept folder already has the installed version's name.";
         // renames take no space, but the journal, the record and the next session's staging do

@@ -314,6 +314,7 @@ public partial class MainWindow : Window
     void Start(string? modSync = null)
     {
         if (runner.IsRunning) return;
+        if (DeferUntilMacSteam(modSync)) return;
         runDirectory = null;  // Forget the previous run so its final state does not overwrite this one.
         resultFile.Reset();
         runFinished = false;
@@ -1104,7 +1105,7 @@ public partial class MainWindow : Window
         RequestStop();
         // Give the script time to stop the game and restore its logs; the game's job ends with the script anyway.
         await runner.WaitForExitAsync(TimeSpan.FromSeconds(60));
-        if (OperatingSystem.IsLinux() && runner.IsRunning)
+        if (SessionRunner.StopEscalates && runner.IsRunning)
         {
             try
             {

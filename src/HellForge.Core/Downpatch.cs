@@ -205,7 +205,7 @@ public static partial class Downpatch
         {
             cancellation.ThrowIfCancellationRequested();
             var to = Path.Combine(destination, file.Path);
-            if (OperatingSystem.IsLinux()) to = LocalInstall.NoLinks(to, destination);
+            if (LocalInstall.ResolvesParentLinks) to = LocalInstall.NoLinks(to, destination);
             if (SupportedBuild.Accepts(to, file))
             {
                 Interlocked.Increment(ref kept);

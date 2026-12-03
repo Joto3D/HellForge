@@ -35,12 +35,13 @@ static class ModKitTests
             check(repository != null && repository.Folder.EndsWith(Path.Combine("native", "mod-sdk"), StringComparison.Ordinal) &&
                 Directory.Exists(repository.Template) && File.Exists(Path.Combine(repository.Template, "hellforge-mod.json")), "Repository SDK.");
             var tools = ModKit.Tools(repository!);
-            check(tools.Count == 4 && tools.All(t => t.Platform is "windows-x64" or "linux-x64") &&
+            check(tools.Count == 5 && tools.All(t => t.Platform is "windows-x64" or "linux-x64" or "macos-arm64") &&
                 tools.Single(t => t.Name == "zig") is { Ide: false, Version: "0.17.0", Platform: "windows-x64" } &&
                 tools.Single(t => t.Name == "zig-linux") is { Ide: false, Version: "0.17.0", Platform: "linux-x64", Exe: "zig", Bytes: 57332648L,
                     Sha256: "1CBE9DF9F27E6B78D14CCBCA43B6703A404EF79EF1C463DE901D7F088D4E2026",
                     Url: "https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz" } &&
-                tools.All(t => t.Sha256.Length == 64), "Tool pins, including the native Linux Zig.");
+                tools.Single(t => t.Name == "zig-macos") is { Ide: false, Version: "0.17.0", Platform: "macos-arm64", Exe: "zig" } &&
+                tools.All(t => t.Sha256.Length == 64), "Tool pins, including the native Linux and macOS Zig.");
             var placeholder = new ModTool("native-tool", "1.0", "https://example.invalid/tool.tar.gz", new string('0', 64),
                 "tool", false, "linux-x64");
             check(!ModKit.HasPinnedArchive(placeholder) && !ModKit.HasCompletePin(placeholder),
@@ -296,7 +297,9 @@ static class ModKitTests
             check(key != ModBuilds.Key(mod, older, "25480438"), "Another Zig version is another key.");
             check(ModKit.Compiler(windows, linuxHost: false, nativeOnly: false) == windows.Zig, "Windows keeps tools/zig/zig.exe.");
             reject(() => ModKit.Compiler(windows, linuxHost: false, nativeOnly: true));
-            check(ModKit.ToolsForThisPlatform(windows).Single().Name == (OperatingSystem.IsLinux() ? "zig-linux" : "zig"),
+            check(OperatingSystem.IsMacOS()
+                    ? ModKit.ToolsForThisPlatform(windows).Count == 0
+                    : ModKit.ToolsForThisPlatform(windows).Single().Name == (OperatingSystem.IsLinux() ? "zig-linux" : "zig"),
                 "Mod tools are selected for the host platform.");
         });
 

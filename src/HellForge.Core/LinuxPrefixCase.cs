@@ -42,6 +42,8 @@ public static class LinuxPrefixCase
     // True when the prefix needs converting: drive_c is case-insensitive, or an earlier conversion did not finish.
     public static bool Needed(string prefix, Func<string, bool>? isCasefolded = null)
     {
+        // macOS has no casefold flag to clear and no overlay sandbox to need it: APFS is case-insensitive and Wine copes.
+        if (OperatingSystem.IsMacOS()) return false;
         isCasefolded ??= IsCasefolded;
         var driveC = DriveC(prefix);
         return File.Exists(Path.Combine(prefix, JournalFile)) || (Directory.Exists(driveC) && isCasefolded(driveC));

@@ -34,8 +34,10 @@ public static class LinuxNetworkBlock
     public static bool InPlace(string installRoot)
     {
         if (!File.Exists(MarkerPath(installRoot))) return false;
+        if (MacNetworkBlock.Requested) return MacNetworkBlock.InPlace(installRoot);
+        if (OperatingSystem.IsMacOS()) return MacNetworkBlock.MarkerInPlace(installRoot);
         if (Requested || OperatingSystem.IsLinux()) return MarkerIsEmulated(installRoot);
-        return !MarkerIsEmulated(installRoot) && File.Exists(Path.Combine(installRoot, "network-block", "NetworkProbe.exe")) &&
+        return !MarkerIsEmulated(installRoot) && !MacNetworkBlock.MarkerIsLkd(installRoot) && File.Exists(Path.Combine(installRoot, "network-block", "NetworkProbe.exe")) &&
             new InstallLayout(installRoot) is var install && install.BlockedBackendPort() == install.ComputedBackendPort;
     }
 
@@ -80,6 +82,7 @@ public static class LinuxNetworkBlock
     // Setup: prove the isolation, then leave the marker the rest of setup (and, we hope, the session runner) looks for.
     public static async Task Install(InstallLayout install)
     {
+        if (MacPlatform.IsMacHost || MacNetworkBlock.Requested) { await MacNetworkBlock.Install(install); return; }
         if (OperatingSystem.IsLinux() && !Requested)
         {
             var wrapper = Path.Combine(install.App, "linux", "hellforge-offline.sh");
@@ -139,6 +142,7 @@ public static class LinuxNetworkBlock
     // before the game starts. Under Wine, this process still proves the live isolation itself. Windows: nothing.
     public static void GuardSession(string installRoot)
     {
+        if (MacPlatform.IsMacHost || MacNetworkBlock.Requested) { MacNetworkBlock.GuardSession(installRoot); return; }
         if (OperatingSystem.IsLinux())
         {
             if (!File.Exists(Path.Combine(installRoot, "app", "linux", "hellforge-linux.sh")))
@@ -149,6 +153,8 @@ public static class LinuxNetworkBlock
         }
         if (!Requested)
         {
+            if (MacNetworkBlock.MarkerIsLkd(installRoot))
+                throw new InvalidOperationException("On macOS, HellForge's game runs only under the offline policy. Start HellForge with app/macos/hellforge-macos.sh.");
             if (UnderWine || MarkerIsEmulated(installRoot))
                 throw new InvalidOperationException("On Linux, HellForge's game runs only in its network namespace. Start HellForge with linux/hellforge-linux.sh (docs/linux.md) so the game cannot reach the internet.");
             return;

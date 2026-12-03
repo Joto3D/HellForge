@@ -185,6 +185,11 @@ public static class SteamLocator
             if (install != null && SelectedSteamRoot(install) is { } saved) return saved;
             return FindSteamRoot(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), null);
         }
+        if (OperatingSystem.IsMacOS())
+        {
+            if (install != null && SelectedSteamRoot(install) is { } chosen) return chosen;
+            return ValidSteamRoot(MacPlatform.SteamRoot) ? ResolveSteamRoot(MacPlatform.SteamRoot) : null;
+        }
         if (OperatingSystem.IsWindows() &&
             Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) is string path && Directory.Exists(path))
             return LocalInstall.FullPath(path);
@@ -252,10 +257,12 @@ public static class SteamLocator
     public static SteamGame? FindGame(string? steamRoot = null)
     {
         steamRoot ??= SteamRoot();
-        if (steamRoot == null) return null;
         var games = new List<SteamGame>();
         Exception? unusable = null;
-        foreach (var manifest in LocalInstall.FindManifests(steamRoot))
+        // On a Mac the game's Steam client is Obelisk's, so its library may hold the build even with no Steam app.
+        if (OperatingSystem.IsMacOS()) games.AddRange(FindObeliskGames());
+        if (steamRoot == null && games.Count == 0) return null;
+        foreach (var manifest in steamRoot == null ? (IEnumerable<string>)[] : LocalInstall.FindManifests(steamRoot))
         {
             try
             {
@@ -268,6 +275,67 @@ public static class SteamLocator
         var best = games.FirstOrDefault(g => g.SupportedBuild) ?? games.MinBy(g => Distance(g.Report.Pin.BuildId));
         if (best == null && unusable != null) throw unusable;
         return best;
+    }
+
+    // Obelisk's copies of HELLDIVERS 2 that are the supported build. Obelisk keeps a plain game folder with no Steam app
+    // manifest (its steam-installations-<account>.json lists it), so the build is known by hashing the two files that pin it.
+    // An unfinished install or another build is left out: only the supported one is useful as a source.
+    static IReadOnlyList<SteamGame> FindObeliskGames()
+    {
+        var games = new List<SteamGame>();
+        foreach (var folder in ObeliskGameFolders())
+        {
+            try
+            {
+                var exe = Path.Combine(folder, LocalInstall.Exe);
+                var dll = Path.Combine(folder, LocalInstall.GameDll);
+                if (!File.Exists(exe) || !File.Exists(dll)) continue;
+                var source = LocalInstall.FullPath(folder);
+                source = LocalInstall.NoLinks(source, source);
+                var pin = new BuildPin(SupportedBuild.Current.BuildId, LocalInstall.Hash(exe), LocalInstall.Hash(dll));
+                if (pin.ExeSha256 != SupportedBuild.Current.ExeSha256 || pin.GameDllSha256 != SupportedBuild.Current.GameDllSha256) continue;
+                var inventory = LocalInstall.Inventory(source);
+                games.Add(new(Path.Combine(source, ".obelisk-install.json"),
+                    new(source, Path.Combine(source, ".obelisk-install.json"), pin, inventory.Count, inventory.Sum(x => x.Length),
+                        inventory.Where(x => x.RelativePath.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)).Select(x => x.RelativePath).ToArray()),
+                    true));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
+        }
+        return games;
+    }
+
+    // The game folders Obelisk records for HELLDIVERS 2, plus the ones in its Steam library folder. A listing that is
+    // "incomplete" is an install still in progress.
+    internal static IReadOnlyList<string> ObeliskGameFolders()
+    {
+        var folders = new List<string>();
+        var data = MacPlatform.ObeliskData;
+        try
+        {
+            if (Directory.Exists(data))
+                foreach (var file in Directory.EnumerateFiles(data, "steam-installations-*.json")
+                    .Where(file => !file.EndsWith(".incomplete.json", StringComparison.Ordinal)))
+                    folders.AddRange(ListedGameFolders(file));
+            var library = Path.Combine(data, "Games", "Steam");
+            if (Directory.Exists(library))
+                folders.AddRange(Directory.EnumerateDirectories(library, "steam-" + LocalInstall.AppId + "-windows*"));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+        return [.. folders.Select(LocalInstall.FullPath).Distinct(StringComparer.Ordinal)];
+    }
+
+    static IEnumerable<string> ListedGameFolders(string file)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(file));
+        if (document.RootElement.ValueKind != JsonValueKind.Array) yield break;
+        foreach (var entry in document.RootElement.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("appId", out var app) ||
+                !app.TryGetUInt32(out var id) || id.ToString() != LocalInstall.AppId) continue;
+            if (entry.TryGetProperty("directory", out var directory) && directory.GetString() is { Length: > 0 } path && Directory.Exists(path))
+                yield return path;
+        }
     }
 
     // How far a build is from the supported one, by build id (an unreadable one is the farthest).

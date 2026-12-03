@@ -26,7 +26,7 @@ public static partial class SandboxStats
     {
         // The game can write anywhere under this folder: every file read from it is checked from the folder down, not
         // just from the file's own parents.
-        if (OperatingSystem.IsLinux()) folder = LocalInstall.NoLinks(folder, folder);
+        if (LocalInstall.ResolvesParentLinks) folder = LocalInstall.NoLinks(folder, folder);
         var changesFile = Path.Combine(folder, ChangesName);
         var settingsFile = Path.Combine(folder, SettingsName);
         var presets = Path.Combine(folder, PresetsName);
@@ -188,7 +188,7 @@ public static partial class SandboxStats
     // Exported presets: *.hd2rpreset.json with a plain name, each a JSON object the editor marks as its preset.
     static int CopyPresets(string from, string to, string protectedRoot)
     {
-        if (OperatingSystem.IsLinux()) from = LocalInstall.NoLinks(from, protectedRoot);
+        if (LocalInstall.ResolvesParentLinks) from = LocalInstall.NoLinks(from, protectedRoot);
         var copied = 0;
         foreach (var file in LocalInstall.FilesNoLinks(from, recursive: false).Take(MaxPresets))
         {

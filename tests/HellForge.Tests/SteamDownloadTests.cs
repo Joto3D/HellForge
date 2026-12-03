@@ -660,7 +660,7 @@ static class SteamDownloadTests
             check(!Directory.Exists(theirs), "The download in the game's library was left after the copy.");
             // an unreadable library list leaves Steam's own folders
             File.WriteAllText(Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf"), "not a list {");
-            check(SteamDepotDownload.SteamAppsFolders(steamRoot).Count == 5, "A broken library list was not ignored.");
+            check(SteamDepotDownload.SteamAppsFolders(steamRoot).Count == (OperatingSystem.IsMacOS() ? 6 : 5), "A broken library list was not ignored.");
         });
 
         test("The Steam download's libraries ship with their licences, and the notices name the versions referenced", () =>

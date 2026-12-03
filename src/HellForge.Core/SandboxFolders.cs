@@ -33,7 +33,7 @@ public static class SandboxFolders
         foreach (var part in parts)
         {
             var from = Path.Combine(fromRoot, part);
-            if (OperatingSystem.IsLinux())
+            if (LocalInstall.ResolvesParentLinks)
             {
                 try { from = LocalInstall.NoLinks(from, fromRoot); }
                 catch (InvalidDataException) { skipped++; continue; }

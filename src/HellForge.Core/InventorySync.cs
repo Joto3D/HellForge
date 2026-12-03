@@ -39,9 +39,15 @@ public static class InventorySync
     public const int TimeoutMinutes = 10;
     const string GameProcess = "helldivers2";
 
+    // macOS cannot sync in this version: the capture needs root helpers, /etc/hosts and a CA in the game's prefix, none of
+    // which exist under Voile. Clear this one property when a macOS capture exists; every caller asks it first.
+    public static string? UnsupportedReason => OperatingSystem.IsMacOS()
+        ? "Inventory sync is not available on macOS in this version. Profiles start fresh or from a template; premium Warbonds and Superstore items stay locked."
+        : null;
+
     public static string? FindCaptureProxy(string? installRoot)
     {
-        if (installRoot == null) return null;
+        if (installRoot == null || UnsupportedReason != null) return null;
         var app = new InstallLayout(installRoot).App;
         var path = OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine
             ? Path.Combine(app, "capture-linux", LinuxProxyExe)
@@ -94,6 +100,8 @@ public static class InventorySync
 
     public static bool IsGameRunning()
     {
+        // The game is a host process of the engine here, so it is found by the program in its arguments.
+        if (OperatingSystem.IsMacOS()) return MacProcesses.GameRunning(GameProcess + ".exe");
         var running = Process.GetProcessesByName(GameProcess);
         if (OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine)
             running = [.. running, .. Process.GetProcessesByName(GameProcess + ".exe")];
@@ -131,6 +139,7 @@ public static class InventorySync
     public static (CaptureRun? Run, CaptureProblem Refused, string? Detail) StartCaptureProxy(string installRoot, string proxyPath, string syncDir,
         string snapshotDir, ulong steamAccount, bool sessionRunning)
     {
+        if (UnsupportedReason is { } unsupported) throw new InvalidOperationException(unsupported);
         Directory.CreateDirectory(syncDir);
         if (OperatingSystem.IsLinux() && !LinuxNetworkBlock.UnderWine)
             return (StartLinuxCapture(installRoot, proxyPath, syncDir, snapshotDir, steamAccount, sessionRunning), CaptureProblem.None, null);

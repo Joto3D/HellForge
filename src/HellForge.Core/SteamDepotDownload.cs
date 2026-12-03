@@ -22,7 +22,10 @@ public static class SteamDepotDownload
     // Where else download_depot may have put it: the Linux Steam client downloads relative to the folder its program runs
     // from, so <Steam>/ubuntu12_32/steamapps/content (or ubuntu12_64, or steamrt64 for the 64-bit client) instead of
     // <Steam>/steamapps/content (GitHub issue 11). SteamCMD for Linux does the same from its linux32 folder.
-    static readonly string[] ClientFolders = ["ubuntu12_32", "ubuntu12_64", "steamrt64", "linux32"];
+    // On a Mac SteamCMD keeps its files under the HOME it runs with, in the Steam folder a Mac client uses.
+    static readonly string[] ClientFolders = OperatingSystem.IsMacOS()
+        ? ["ubuntu12_32", "ubuntu12_64", "steamrt64", "linux32", Path.Combine("home", "Library", "Application Support", "Steam")]
+        : ["ubuntu12_32", "ubuntu12_64", "steamrt64", "linux32"];
 
     // Steam's steamapps folders: its own, the ones under the client folders its download_depot runs from, and its other
     // libraries'.
@@ -203,7 +206,7 @@ public static class SteamDepotDownload
     public static void Delete(string steamRoot, SupportedBuild build, Action<string, Exception>? failed = null,
         Action<string>? removed = null)
     {
-        if (OperatingSystem.IsLinux()) steamRoot = LocalInstall.ResolveLinks(steamRoot);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) steamRoot = LocalInstall.ResolveLinks(steamRoot);
         var libraryOf = LibraryOf(steamRoot);
         foreach (var app in ContentFolders(steamRoot, build))
         {
@@ -277,6 +280,6 @@ public static class SteamDepotDownload
     // a library (/home -> /var/home) is normal and is resolved first. Windows keeps its old behaviour.
     static void RefuseLinks(string path, string steamRoot)
     {
-        if (OperatingSystem.IsLinux()) LocalInstall.NoLinks(path, steamRoot);
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) LocalInstall.NoLinks(path, steamRoot);
     }
 }

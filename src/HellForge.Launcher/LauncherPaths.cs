@@ -70,6 +70,9 @@ sealed class LauncherPaths : ISessionPaths
                 return LinuxAppInstaller.FirstStart(packageRoot, SupportedBuild.Current.BuildId, out problem) is { } created
                     ? ForInstall(created) : null;
         }
+        if (OperatingSystem.IsMacOS() && MacAppInstaller.PackageRoot(AppContext.BaseDirectory) is { } macPackage &&
+            MacAppInstaller.InsidePrefix(macPackage))
+            return MacAppInstaller.FirstStart(macPackage, SupportedBuild.Current.BuildId, out problem) is { } made ? ForInstall(made) : null;
         var root = AppContext.BaseDirectory;
         while (root != null && !File.Exists(Path.Combine(root, "HellForge.slnx")))
             root = Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar));

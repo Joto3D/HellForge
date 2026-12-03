@@ -28,18 +28,18 @@ public static class WinePath
             var root = Path.GetPathRoot(Path.GetFullPath(prefix))!;
             return Path.GetFullPath(Path.Combine(root, NativeRelative(zRelative)));
         }
-        // A host path on Linux never starts with a drive letter, so an unmapped drive is a Windows path
+        // A host path on Linux or macOS never starts with a drive letter, so an unmapped drive is a Windows path
         // with no host equivalent. Proton prefixes provide only C: and Z:.
-        if (OperatingSystem.IsLinux() && WindowsDrive(path) is { } drive)
+        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && WindowsDrive(path) is { } drive)
             throw new InvalidDataException($"The Windows path uses drive {drive}:, which has no host equivalent here; only C: and Z: are mapped.");
         return path;
     }
 
     public static string ToWinePath(string path, string prefix)
     {
-        // A host path on Linux never starts with a drive letter. Mapping an already-Windows path would
+        // A host path on Linux or macOS never starts with a drive letter. Mapping an already-Windows path would
         // produce a Z: path to a literal "C:\..." folder, which cannot be opened.
-        if (OperatingSystem.IsLinux() && WindowsDrive(path) is { } drive)
+        if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) && WindowsDrive(path) is { } drive)
             throw new InvalidDataException($"The path is already a Windows path on drive {drive}:, not a host path: {path}");
         var fullPath = Path.GetFullPath(path);
         var cRoot = Path.GetFullPath(Path.Combine(prefix, "pfx", "drive_c"));

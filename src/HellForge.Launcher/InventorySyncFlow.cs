@@ -38,6 +38,14 @@ public partial class MainWindow
 
     void InitializeSync()
     {
+        if (InventorySync.UnsupportedReason is { } unsupported)
+        {
+            // One message on the card, no button, no Play-page prompt.
+            SyncCard.IsVisible = true;
+            SyncDescription.Text = unsupported;
+            SyncWarning.IsVisible = SyncButton.IsVisible = false;
+            return;
+        }
         SyncCard.IsVisible = InventorySync.FindCaptureProxy(paths.InstallRoot) != null;
         if (NativeLinux)
             SyncDescription.Text = "Brings your own HELLDIVERS 2 account into this profile. Warbonds, Superstore items and DLC gear you bought always follow your latest sync; everything else is imported only as you choose, and the profile is backed up first. Super Credits are never imported or usable. Sync opens the normal game through Steam; log in and pass the title screen. On Linux the first sync asks once to install a small root-owned helper, through the desktop's password dialog; until the normal game exits, two marked /etc/hosts lines point its server name at this PC and a one-day certificate is trusted only in HELLDIVERS 2's Proton prefix. Both are removed when it exits.";
@@ -80,7 +88,7 @@ public partial class MainWindow
 
     void UpdateSyncStatus()
     {
-        if (paths.InstallRoot == null || !SyncCard.IsVisible) return;
+        if (paths.InstallRoot == null || !SyncCard.IsVisible || InventorySync.UnsupportedReason != null) return;
         var snapshot = InventorySync.SnapshotDirectory(paths.InstallRoot, Selected.Name);
         var info = InventorySync.ReadMetadata(snapshot);
         SyncDetailText.Text = info == null ? "No snapshot yet. Sync to copy your real inventory into this profile."
@@ -143,7 +151,7 @@ public partial class MainWindow
 
     async Task StartSync()
     {
-        if (SyncBusy || syncClosing || paths.InstallRoot == null) return;
+        if (SyncBusy || syncClosing || paths.InstallRoot == null || InventorySync.UnsupportedReason != null) return;
         // an older version's snapshot takes only its own seal, which this launcher's sync would replace
         if (playedRuntime is { IsCurrent: false } older)
         {

@@ -22,7 +22,7 @@ public static class LinuxInstallProcesses
     // The processes themselves, for the launcher's "End these processes" action.
     public static IReadOnlyList<LinuxInstallProcess> Find(string installRoot)
     {
-        if (!OperatingSystem.IsLinux()) return [];
+        if (!Scannable) return [];
         var root = LocalInstall.FullPath(installRoot);
         return Matching(process => BelongsTo(process, root));
     }
@@ -37,7 +37,7 @@ public static class LinuxInstallProcesses
 
     static IReadOnlyList<LinuxInstallProcess> FindSessionLeftovers(string installRoot, int? keep)
     {
-        if (!OperatingSystem.IsLinux()) return [];
+        if (!Scannable) return [];
         var root = LocalInstall.FullPath(installRoot);
         return Matching(process => BelongsTo(process, root) && !IsSteamBridge(process, root)).Where(process => process.Id != keep).ToArray();
     }
@@ -83,11 +83,14 @@ public static class LinuxInstallProcesses
     // launcher itself and its parent chain are ignored: uninstall runs from inside the prefix it is asked about.
     public static IReadOnlyList<string> RunningInPrefix(string prefix)
     {
-        if (!OperatingSystem.IsLinux()) return [];
+        if (!Scannable) return [];
         var root = LocalInstall.FullPath(prefix);
         return Matching(process => UsesPrefix(process, root)).Select(process => process.Name)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
+
+    // Linux reads /proc; macOS reads libproc (MacProcesses). Windows has no scan.
+    static bool Scannable => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
     static IReadOnlyList<LinuxInstallProcess> Matching(Func<LinuxProcessInfo, bool> belongs)
     {
@@ -95,6 +98,7 @@ public static class LinuxInstallProcesses
         var parent = Parent(Environment.ProcessId);
         while (parent is { } pid && pid > 1 && ignored.Add(pid)) parent = Parent(pid);
         var processes = new List<LinuxInstallProcess>();
+        if (OperatingSystem.IsMacOS()) return MatchingMac(belongs, ignored);
         foreach (var folder in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(folder), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ||
@@ -108,10 +112,19 @@ public static class LinuxInstallProcesses
         return processes.OrderBy(process => process.Name, StringComparer.Ordinal).ThenBy(process => process.Id).ToArray();
     }
 
+    static IReadOnlyList<LinuxInstallProcess> MatchingMac(Func<LinuxProcessInfo, bool> belongs, HashSet<int> ignored)
+    {
+        var processes = new List<LinuxInstallProcess>();
+        foreach (var pid in MacProcesses.Pids())
+            if (!ignored.Contains(pid) && MacProcesses.Read(pid) is { } process && belongs(process)) processes.Add(new(pid, process.Name));
+        return processes.OrderBy(process => process.Name, StringComparer.Ordinal).ThenBy(process => process.Id).ToArray();
+    }
+
     public static bool UsesPrefix(LinuxProcessInfo process, string prefix)
     {
         var root = LocalInstall.FullPath(prefix);
         var pfx = Path.Combine(root, "pfx");
+        if (process.Environment.Contains(MacPlatform.PrefixEnvVar + "=" + root, StringComparer.Ordinal)) return true;
         if (process.Environment.Any(entry => entry.StartsWith("WINEPREFIX=", StringComparison.Ordinal) &&
                 SamePath(entry["WINEPREFIX=".Length..], root, pfx))) return true;
         return UnderHostOrWine(process.Executable, root, root) || UnderHostOrWine(process.WorkingDirectory, root, root);
@@ -142,6 +155,8 @@ public static class LinuxInstallProcesses
         if (Under(process.Executable, root)) return true;
         if (process.Arguments.Any(argument => UnderHostOrWine(argument, root))) return true;
         if (process.Environment.Any(entry => entry.Equals("INSTALL=" + root, StringComparison.Ordinal))) return true;
+        // the macOS wrapper's own variable on the engine's host processes
+        if (process.Environment.Contains(MacPlatform.InstallEnvVar + "=" + root, StringComparer.Ordinal)) return true;
         return Under(process.WorkingDirectory, root);
     }
 
@@ -218,6 +233,7 @@ public static class LinuxInstallProcesses
 
     static int? Parent(int pid)
     {
+        if (OperatingSystem.IsMacOS()) return MacProcesses.Stat(pid)?.ParentPid;
         try
         {
             foreach (var line in File.ReadLines(Path.Combine("/proc", pid.ToString(CultureInfo.InvariantCulture), "status")))
