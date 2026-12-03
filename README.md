@@ -83,6 +83,8 @@ On Windows:
 
 Linux needs Steam for Linux with Proton and a few system programs: see [HellForge on Linux](docs/linux.md).
 
+macOS needs an Apple silicon Mac and Obelisk: see [HellForge on macOS](docs/macos.md).
+
 ## Install
 
 On Windows:
@@ -101,6 +103,16 @@ Steam app on your phone, use Valve's SteamCMD or use the Steam app's console. He
 keeps no sign-in ([how the download works](docs/steam-download.md)). HellForge hosts no game files.
 
 On Linux, use the graphical Linux installer: [setting it up](docs/linux.md#setting-it-up).
+
+On macOS, one script installs Obelisk's offline-mode engine and opens HellForge's setup:
+
+```bash
+git clone https://github.com/Joto3D/hd2-dlss-metalfx && cd hd2-dlss-metalfx
+./install.sh
+```
+
+The package alone is `HellForge-macOS.zip` on the [macOS releases](https://github.com/Joto3D/HellForge/releases). See
+[installing on macOS](docs/macos.md#install).
 
 [Installation folders, updates and uninstalling](docs/README.md#your-installation) has every step in detail. If setup
 stops, see [troubleshooting](docs/troubleshooting.md).

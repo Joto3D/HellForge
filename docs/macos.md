@@ -19,11 +19,23 @@ of the game and its helpers.
 - The supported game build, which is the one on the front page. Setup copies it from Obelisk's Steam library when that
   holds it, or downloads it.
 - About 24 GB of free space for HellForge's copy of the game.
-- The macOS package: `HellForge.app` and the `app` folder beside it, built by `scripts/publish-macos.sh` together with
-  the engine package from the Windows build. The Windows parts of the package are the same files as on Windows and
-  Linux.
+- Obelisk's Linux engine with the offline network policy, which HellForge's network block needs. Voile's own engine
+  lacks it, so HellForge refuses to start the game on it.
+- The macOS package: `HellForge.app` and the `app` folder beside it, from `HellForge-macOS.zip` on the
+  [macOS releases](https://github.com/Joto3D/HellForge/releases). `scripts/publish-macos.sh` builds it, together with
+  the engine package from the Windows build.
 
 ## Install
+
+The quickest way installs the engine and the package, then opens setup:
+
+```bash
+git clone https://github.com/Joto3D/hd2-dlss-metalfx && cd hd2-dlss-metalfx
+./install.sh
+```
+
+It checks every download's SHA-256 and backs up each file it replaces. `./install.sh uninstall` undoes it. Then follow
+step 4 below. By hand:
 
 1. Open Obelisk once and let it finish downloading its Voile runtime. Sign in to Steam there.
 2. Put `HellForge.app` and the `app` folder where you want HellForge, for example `~/Applications/HellForge`.
