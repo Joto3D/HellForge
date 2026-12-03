@@ -211,4 +211,7 @@ An additional permission under the GPL's section 7 ([LICENSE-EXCEPTION](LICENSE-
 its licence. That holds for a mod that contains no part of HellForge beyond those MIT-0 parts. Third-party code in a
 mod keeps its own licence.
 
+The macOS support's own files are also offered under the MIT License by their author ([LICENSE-MACOS](LICENSE-MACOS)).
+HellForge as a whole stays under the GPL.
+
 Copyright (c) 2026 SkyeShade and HellForge's contributors.

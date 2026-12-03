@@ -1,0 +1,54 @@
+HellForge's macOS support: also available under the MIT License
+
+HellForge stays licensed under the GNU General Public License, version 3 (LICENSE), with the additional permission in
+LICENSE-EXCEPTION and the MIT No Attribution parts in LICENSE-SDK. Nothing here changes that.
+
+Joto3D, the author of the macOS support, also offers the files listed below under the MIT License that follows. This
+covers only Joto3D's own work in them. Any part of these files taken or adapted from the rest of HellForge, and every
+change the macOS support makes to HellForge's other files, stays under HellForge's own licence only.
+
+  docs/macos-engine.md
+  docs/macos.md
+  macos/hellforge-macos.sh
+  macos/hf-voile-selftest.sh
+  macos/hf-voile.sh
+  macos/mscoree-stub.c
+  scripts/publish-macos.sh
+  src/HellForge.Cli/MacSteamHostCommand.cs
+  src/HellForge.Core/MacAppInstaller.cs
+  src/HellForge.Core/MacCapture.cs
+  src/HellForge.Core/MacCaptureGuard.cs
+  src/HellForge.Core/MacNetworkBlock.cs
+  src/HellForge.Core/MacPlatform.cs
+  src/HellForge.Core/MacProcesses.cs
+  src/HellForge.Core/MacSessionStart.cs
+  src/HellForge.Core/MacSteamHost.cs
+  src/HellForge.Launcher/MacInstallerWindow.cs
+  src/HellForge.Launcher/MainWindow.MacSteam.cs
+  src/HellForge.Launcher/SetupFlow.Mac.cs
+  tests/HellForge.Tests/MacCaptureTests.cs
+  tests/HellForge.Tests/MacNetworkBlockTests.cs
+  tests/HellForge.Tests/MacProcessTests.cs
+  tests/HellForge.Tests/MacSteamHostTests.cs
+
+MIT License
+
+Copyright (c) 2026 Joto3D
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
